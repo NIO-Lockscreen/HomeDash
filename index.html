@@ -9222,44 +9222,45 @@
       if (els.monthOverlay && !els.monthOverlay.classList.contains('hidden')) renderMonthView();
     }
 
-    // The next time a birthday comes round, from today on. It comes round
-    // every year whether or not the task repeats, so a one-off "Bursdag
-    // mormor" last May is listed for next May. 29 February only comes round
-    // in leap years, as in the calendar, and a year taken out of a yearly task
-    // is skipped.
+    // The next time a yearly birthday comes round, from today on. 29
+    // February only comes round in leap years, as in the calendar, and a year
+    // taken out of the task is skipped.
     function nextBirthdayDate(event, start, today) {
-      const yearly = (event.repeat || 'none') === 'yearly';
       for (let year = today.getFullYear(); year <= today.getFullYear() + 8; year += 1) {
         const date = new Date(year, start.getMonth(), start.getDate());
         if (date.getMonth() !== start.getMonth() || date < today) continue;
-        if (yearly && isOccurrenceExcluded(event, date)) continue;
+        if (isOccurrenceExcluded(event, date)) continue;
         return date;
       }
       return null;
     }
 
     // Every birthday this screen's mode shows (work birthdays only in work
-    // mode), once per name and date, soonest first.
+    // mode), once per name and date, soonest first. Only tasks that repeat
+    // yearly: a one-off "Bursdagsfest hos Kari" is a party on that one day,
+    // not a birthday to remember every year.
     function birthdayList(now = new Date()) {
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const byKey = new Map();
-      state.events.filter(eventScopeVisible).filter(isBirthdayEvent).forEach(event => {
-        const start = parseEventDate(event.start);
-        if (!start) return;
-        const next = nextBirthdayDate(event, start, today);
-        if (!next) return;
-        const title = String(event.title || '').replace(/\s+/g, ' ').trim();
-        const key = `${title.toLocaleLowerCase()}|${start.getMonth()}-${start.getDate()}`;
-        const entry = {
-          id: String(event.id || ''),
-          title,
-          next,
-          days: Math.round((next - today) / 86400000),
-          yearly: (event.repeat || 'none') === 'yearly'
-        };
-        const known = byKey.get(key);
-        if (!known || (entry.yearly && !known.yearly)) byKey.set(key, entry);
-      });
+      state.events
+        .filter(eventScopeVisible)
+        .filter(event => (event.repeat || 'none') === 'yearly')
+        .filter(isBirthdayEvent)
+        .forEach(event => {
+          const start = parseEventDate(event.start);
+          if (!start) return;
+          const next = nextBirthdayDate(event, start, today);
+          if (!next) return;
+          const title = String(event.title || '').replace(/\s+/g, ' ').trim();
+          const key = `${title.toLocaleLowerCase()}|${start.getMonth()}-${start.getDate()}`;
+          if (byKey.has(key)) return;
+          byKey.set(key, {
+            id: String(event.id || ''),
+            title,
+            next,
+            days: Math.round((next - today) / 86400000)
+          });
+        });
       return [...byKey.values()].sort((a, b) => a.next - b.next || a.title.localeCompare(b.title));
     }
 
@@ -22692,7 +22693,7 @@ Cancel = choose whether to delete the whole series.`);
     function renderBirthdayList(list = birthdayList()) {
       if (!els.csBirthdayList) return;
       if (!list.length) {
-        els.csBirthdayList.innerHTML = '<div class="cs-empty">No birthdays yet. A task whose name says it is a birthday, like “Bursdag mormor”, “Sofias bursdag” or “Ola fyller 40”, is listed here by itself. Set it to repeat yearly to see it in the calendar every year.</div>';
+        els.csBirthdayList.innerHTML = '<div class="cs-empty">No yearly birthdays yet. A task whose name says it is a birthday, like “Bursdag mormor”, “Sofias bursdag” or “Ola fyller 40”, and that repeats yearly, is listed here by itself.</div>';
         return;
       }
       const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -22705,9 +22706,7 @@ Cancel = choose whether to delete the whole series.`);
           parts.push(`<div class="cs-bday-month">${htmlEscape(month)}</div>`);
           lastMonth = month;
         }
-        // A one-off task is only in the calendar the once; the list still
-        // counts it every year.
-        const sub = [dayFormat.format(entry.next), entry.yearly ? '' : 'not yearly in the calendar'].filter(Boolean).join(' · ');
+        const sub = dayFormat.format(entry.next);
         parts.push(`
           <div class="cs-bday${entry.days === 0 ? ' is-today' : ''}">
             <span class="cs-bday-date" aria-hidden="true">${entry.days === 0 ? '🎂' : entry.next.getDate()}</span>

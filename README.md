@@ -914,13 +914,13 @@ birthday*, *B-day*, or a 🎂 anywhere in it. Only the title counts and only who
 words, so errands such as *Kjøpe bursdagsgave* or *Bursdagskort til Ola* are not
 birthdays. The rule is `BIRTHDAY_TITLE` in `index.html`.
 
-- **All birthdays** lists every one, soonest first, by month, with the weekday
-  and how many days are left; today's is marked with a 🎂. A birthday comes
-  round every year even when its task does not repeat, so a one-off *Bursdag
-  mormor* from last May is listed for next May, marked *not yearly in the
-  calendar* (set the task to repeat yearly to see it in the calendar too). The
-  same name on the same date is listed once. Like every view, the list follows
-  the screen's mode: work birthdays only show in work mode.
+- **All birthdays** lists the birthday tasks that **repeat yearly**, soonest
+  first, by month, with the weekday and how many days are left; today's is
+  marked with a 🎂. A one-off birthday task (*Bursdagsfest hos Kari* next
+  Saturday) is a party on that one day and is not listed; it stays in the
+  calendar on its day. To have a birthday in the list, set its task to repeat
+  yearly. The same name on the same date is listed once. Like every view, the
+  list follows the screen's mode: work birthdays only show in work mode.
 - **Show birthdays** (on until it is turned off) takes birthday tasks out of
   every view on that screen: Upcoming, the big task photo, the day selector,
   the week dots and the month view. The list still has them all. It is filtered
