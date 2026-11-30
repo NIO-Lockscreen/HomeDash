@@ -739,8 +739,8 @@ moved on another screen shows within a minute, as the wall redraws.
 ## Sofia's weather ticker
 
 On a morning when Sofia's clothes need some thought, a news ticker runs across
-the whole width of the wall, just above the Upcoming strip, over the bottom of
-the big photo: *DRESS SOFIA WARM! ◆ COLD down to −9°, feels like −17° in the
+the whole width of the wall, laid over the Upcoming strip's title, just above
+its cards: *DRESS SOFIA WARM! ◆ COLD down to −9°, feels like −17° in the
 wind, 10° colder than yesterday. An extra wool layer under the winter suit,
 thick mittens and a neck warmer ◆ SNOW from 11:00, about 4 cm: winter boots,
 waterproof mittens and a spare pair in the bag ◆ …*
@@ -781,12 +781,13 @@ the clothes are the `WX_TICKER_*` constants just above it.
   hour, and five minutes apart after a failed read. No key, nothing stored on
   the server.
 - **A tap hides it** for the rest of that morning, on that screen.
-- **It keeps out of the way.** The big photo's title steps up above it. It is
+- **Where it lies.** Centred on the *Upcoming* title, so the title (and the page
+  arrows beside it) are under it until a tap; never down over the cards. It is
   under every overlay, and hidden while the phone app is out. It pauses while
   the camera dimmer has dimmed the screen. With reduced motion it stands still,
   showing the headline and the first line.
-- **The look**: a glowing salmon band between two thin stripes on black, dark
-  condensed capitals, a dark *!* box at the right end that the text comes out
+- **The look**: a glowing alert-red band, a little see-through, between two thin
+  stripes, dark condensed capitals, a dark *!* box at the right end that the text comes out
   from behind, and a flash as the band snaps open. Only transforms and opacity
   move.
 

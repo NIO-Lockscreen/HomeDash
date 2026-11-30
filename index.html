@@ -5970,8 +5970,8 @@
 
 
     /* --- Sofia's weather ticker -----------------------------------------
-       A news strip across the whole width of the screen, pinned just above
-       the Upcoming strip so it lies over the bottom of the big photo. It runs
+       A news strip across the whole width of the screen, laid across the
+       Upcoming strip's title, above its cards. It runs
        06:00-10:00 on Sofia's days, and only when the day's weather calls for
        something (see renderWeatherTicker). In front of the dashboard and the
        weather pop-out layer (30), under every overlay (40 and up). The script
@@ -5979,11 +5979,13 @@
        move. */
     .wx-ticker {
       --tk-h: clamp(52px, 7.4vmin, 96px);
-      --tk-band: #e48a64;
-      --tk-band-hi: #f2a37e;
-      --tk-band-lo: #d6774f;
-      --tk-ink: #2b130b;
-      --tk-glow: rgba(255, 128, 80, .55);
+      /* Alert red, a little see-through. */
+      --tk-band: rgba(222, 36, 30, .8);
+      --tk-band-hi: rgba(244, 68, 56, .8);
+      --tk-band-lo: rgba(184, 20, 18, .82);
+      --tk-light: #ff7a6c;
+      --tk-ink: #1f0504;
+      --tk-glow: rgba(255, 36, 24, .5);
       position: fixed;
       left: 0;
       right: 0;
@@ -5995,8 +5997,8 @@
       row-gap: calc(var(--tk-h) * .05);
       padding: calc(var(--tk-h) * .06) 0;
       overflow: hidden;
-      background: rgba(14, 6, 3, .92);
-      box-shadow: 0 12px 34px rgba(14, 6, 3, .38);
+      background: rgba(18, 3, 2, .36);
+      box-shadow: 0 8px 26px rgba(18, 3, 2, .2);
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
@@ -6012,8 +6014,7 @@
     body.phone-docked .wx-ticker { display: none; }
 
     .wx-ticker-stripe,
-    .wx-ticker-band,
-    .wx-ticker-cover {
+    .wx-ticker-band {
       background: linear-gradient(180deg, var(--tk-band-hi), var(--tk-band) 55%, var(--tk-band-lo));
     }
 
@@ -6043,8 +6044,20 @@
 
     .wx-ticker-band::after {
       z-index: 4;
-      background: #fff3ea;
+      background: #fff0ee;
       opacity: 0;
+    }
+
+    /* The text fades out before the "!" at the right end, so it seems to
+       come out from behind it. A mask, since the band is see-through. */
+    .wx-ticker-viewport {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--tk-h) * 2), transparent calc(100% - var(--tk-h) * 1.3));
+      mask-image: linear-gradient(90deg, #000 calc(100% - var(--tk-h) * 2), transparent calc(100% - var(--tk-h) * 1.3));
     }
 
     .wx-ticker-track {
@@ -6069,7 +6082,7 @@
       letter-spacing: .05em;
       text-transform: uppercase;
       color: var(--tk-ink);
-      text-shadow: 0 0 calc(var(--tk-h) * .05) rgba(43, 19, 11, .55);
+      text-shadow: 0 0 calc(var(--tk-h) * .05) rgba(31, 5, 4, .5);
     }
 
     .wx-tk-head { font-size: 1.08em; letter-spacing: .07em; }
@@ -6079,8 +6092,8 @@
       margin-right: .5em;
       padding: .12em .42em .08em;
       border-radius: .2em;
-      background: var(--tk-ink);
-      color: var(--tk-band-hi);
+      background: rgba(31, 5, 4, .88);
+      color: var(--tk-light);
       letter-spacing: .08em;
       text-shadow: 0 0 .3em var(--tk-glow);
     }
@@ -6089,18 +6102,6 @@
       margin: 0 1.1em;
       font-size: .6em;
       opacity: .72;
-    }
-
-    /* The text comes out from behind the "!" at the right end. */
-    .wx-ticker-cover {
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 2;
-      width: calc(var(--tk-h) * 2);
-      -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%);
-      mask-image: linear-gradient(90deg, transparent, #000 38%);
     }
 
     .wx-ticker-badge {
@@ -6113,10 +6114,10 @@
       display: grid;
       place-items: center;
       border-radius: 18%;
-      background: var(--tk-ink);
-      color: var(--tk-band-hi);
+      background: rgba(31, 5, 4, .88);
+      color: var(--tk-light);
       font: 900 calc(var(--tk-h) * .5) / 1 Impact, 'Bahnschrift', 'Arial Black', sans-serif;
-      text-shadow: 0 0 .25em var(--tk-glow), 0 0 .06em #ffd9c6;
+      text-shadow: 0 0 .25em var(--tk-glow), 0 0 .06em #ffd2cc;
     }
 
     .wx-ticker-badge span { animation: wx-tk-pulse 2.4s ease-in-out infinite; }
@@ -6690,8 +6691,7 @@
   <div id="wxTicker" class="wx-ticker hidden" role="status" title="Tap to hide for this morning">
     <div class="wx-ticker-stripe" aria-hidden="true"></div>
     <div class="wx-ticker-band">
-      <div id="wxTickerTrack" class="wx-ticker-track" aria-hidden="true"></div>
-      <div class="wx-ticker-cover" aria-hidden="true"></div>
+      <div class="wx-ticker-viewport" aria-hidden="true"><div id="wxTickerTrack" class="wx-ticker-track"></div></div>
       <div class="wx-ticker-badge" aria-hidden="true"><span>!</span></div>
     </div>
     <div class="wx-ticker-stripe" aria-hidden="true"></div>
@@ -16054,15 +16054,21 @@
       track.style.animation = '';
     }
 
-    // Its bottom edge sits just above the Upcoming strip, so it lies over
-    // the bottom of the big photo; the photo's title steps up out of its way.
+    // It lies across the Upcoming strip's title, centred on it, above the
+    // cards. Should a layout ever bring it over the big photo, the photo's
+    // title steps up out of its way.
     function placeWeatherTicker() {
       const ticker = els.wxTicker;
       if (!ticker || ticker.classList.contains('hidden') || phoneApp.open) return;
+      const title = document.getElementById('upcomingTitle')?.getBoundingClientRect();
       const box = els.displayView?.querySelector('.upcoming-card')?.getBoundingClientRect();
       if (!box?.height) return;
       const height = ticker.offsetHeight;
-      const top = Math.max(0, Math.round(box.top - height - Math.min(8, height * 0.1)));
+      const middle = title?.height ? title.top + title.height / 2 : box.top + height / 2;
+      // Never down over the cards themselves.
+      const cards = els.upcomingGrid?.getBoundingClientRect();
+      const lowest = cards?.height ? cards.top - height - 2 : Infinity;
+      const top = Math.max(0, Math.round(Math.min(middle - height / 2, lowest)));
       ticker.style.top = `${top}px`;
       const hero = els.heroEvent?.getBoundingClientRect();
       const copy = els.heroEvent?.querySelector('.event-copy');
