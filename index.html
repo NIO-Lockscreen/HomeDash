@@ -5968,6 +5968,192 @@
       .phone-app-overlay.is-docked.is-closing .phone-device { animation: none; }
     }
 
+
+    /* --- Sofia's weather ticker -----------------------------------------
+       A news strip across the whole width of the screen, pinned just above
+       the Upcoming strip so it lies over the bottom of the big photo. It runs
+       06:00-10:00 on Sofia's days, and only when the day's weather calls for
+       something (see renderWeatherTicker). In front of the dashboard and the
+       weather pop-out layer (30), under every overlay (40 and up). The script
+       sets its top and the scroll's distances; only transforms and opacity
+       move. */
+    .wx-ticker {
+      --tk-h: clamp(52px, 7.4vmin, 96px);
+      --tk-band: #e48a64;
+      --tk-band-hi: #f2a37e;
+      --tk-band-lo: #d6774f;
+      --tk-ink: #2b130b;
+      --tk-glow: rgba(255, 128, 80, .55);
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: var(--tk-h);
+      z-index: 35;
+      display: grid;
+      grid-template-rows: 1fr 7fr 1fr;
+      row-gap: calc(var(--tk-h) * .05);
+      padding: calc(var(--tk-h) * .06) 0;
+      overflow: hidden;
+      background: rgba(14, 6, 3, .92);
+      box-shadow: 0 12px 34px rgba(14, 6, 3, .38);
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      animation: wx-tk-in .3s ease-out both;
+    }
+
+    .wx-ticker.is-leaving {
+      animation: wx-tk-out .38s cubic-bezier(.5, 0, .9, .5) both;
+      pointer-events: none;
+    }
+
+    body.phone-docked .wx-ticker { display: none; }
+
+    .wx-ticker-stripe,
+    .wx-ticker-band,
+    .wx-ticker-cover {
+      background: linear-gradient(180deg, var(--tk-band-hi), var(--tk-band) 55%, var(--tk-band-lo));
+    }
+
+    .wx-ticker-stripe,
+    .wx-ticker-band { box-shadow: 0 0 calc(var(--tk-h) * .22) var(--tk-glow); }
+
+    .wx-ticker-band {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+    }
+
+    /* Faint scan lines over everything, and a flash for the entrance. */
+    .wx-ticker-band::before,
+    .wx-ticker-band::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .wx-ticker-band::before {
+      z-index: 3;
+      background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .07) 0 1px, transparent 1px 3px);
+    }
+
+    .wx-ticker-band::after {
+      z-index: 4;
+      background: #fff3ea;
+      opacity: 0;
+    }
+
+    .wx-ticker-track {
+      display: flex;
+      flex: none;
+      white-space: nowrap;
+      will-change: transform;
+      animation:
+        wx-tk-enter var(--tk-in, 8s) linear both,
+        wx-tk-loop var(--tk-loop, 30s) linear var(--tk-in, 8s) infinite;
+    }
+
+    .wx-tk-copy {
+      display: flex;
+      flex: none;
+      align-items: center;
+      font-family: 'Bahnschrift Condensed', Bahnschrift, 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif;
+      font-stretch: condensed;
+      font-weight: 700;
+      font-size: calc(var(--tk-h) * .42);
+      line-height: 1;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      color: var(--tk-ink);
+      text-shadow: 0 0 calc(var(--tk-h) * .05) rgba(43, 19, 11, .55);
+    }
+
+    .wx-tk-head { font-size: 1.08em; letter-spacing: .07em; }
+
+    .wx-tk-tag {
+      display: inline-block;
+      margin-right: .5em;
+      padding: .12em .42em .08em;
+      border-radius: .2em;
+      background: var(--tk-ink);
+      color: var(--tk-band-hi);
+      letter-spacing: .08em;
+      text-shadow: 0 0 .3em var(--tk-glow);
+    }
+
+    .wx-tk-sep {
+      margin: 0 1.1em;
+      font-size: .6em;
+      opacity: .72;
+    }
+
+    /* The text comes out from behind the "!" at the right end. */
+    .wx-ticker-cover {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 2;
+      width: calc(var(--tk-h) * 2);
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%);
+      mask-image: linear-gradient(90deg, transparent, #000 38%);
+    }
+
+    .wx-ticker-badge {
+      position: absolute;
+      top: 8%;
+      right: calc(var(--tk-h) * .42);
+      z-index: 2;
+      height: 84%;
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      border-radius: 18%;
+      background: var(--tk-ink);
+      color: var(--tk-band-hi);
+      font: 900 calc(var(--tk-h) * .5) / 1 Impact, 'Bahnschrift', 'Arial Black', sans-serif;
+      text-shadow: 0 0 .25em var(--tk-glow), 0 0 .06em #ffd9c6;
+    }
+
+    .wx-ticker-badge span { animation: wx-tk-pulse 2.4s ease-in-out infinite; }
+
+    /* The entrance, each time the ticker comes up or its message changes. */
+    .wx-ticker.is-entering .wx-ticker-band { animation: wx-tk-band-in .5s cubic-bezier(.2, .9, .3, 1.2) both; }
+    .wx-ticker.is-entering .wx-ticker-band::after { animation: wx-tk-flash .7s ease-out both; }
+    .wx-ticker.is-entering .wx-ticker-stripe:first-child { animation: wx-tk-from-left .45s .08s cubic-bezier(.2, .8, .2, 1) both; }
+    .wx-ticker.is-entering .wx-ticker-stripe:last-child { animation: wx-tk-from-right .45s .08s cubic-bezier(.2, .8, .2, 1) both; }
+    .wx-ticker.is-entering .wx-ticker-badge { animation: wx-tk-badge .55s .3s cubic-bezier(.3, 1.5, .5, 1) both; }
+
+    @keyframes wx-tk-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes wx-tk-out { to { opacity: 0; transform: scaleY(.2); } }
+    @keyframes wx-tk-enter { from { transform: translate3d(var(--tk-from, 100vw), 0, 0); } to { transform: translate3d(0, 0, 0); } }
+    @keyframes wx-tk-loop { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(calc(-1 * var(--tk-a, 100vw)), 0, 0); } }
+    @keyframes wx-tk-band-in { from { transform: scaleY(0); } to { transform: none; } }
+    @keyframes wx-tk-flash { from { opacity: .9; } to { opacity: 0; } }
+    @keyframes wx-tk-from-left { from { transform: translateX(-101%); } to { transform: none; } }
+    @keyframes wx-tk-from-right { from { transform: translateX(101%); } to { transform: none; } }
+    @keyframes wx-tk-badge { from { transform: scale(2.2) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
+    @keyframes wx-tk-pulse { 50% { opacity: .55; } }
+
+    body.motion-dimmed .wx-ticker,
+    body.motion-dimmed .wx-ticker * { animation-play-state: paused !important; }
+
+    /* The big photo's title steps up out of the ticker's way. */
+    .event-copy { transition: translate .6s cubic-bezier(.2, .8, .2, 1); }
+    body.wx-ticker-on .event-copy { translate: 0 calc(-1 * var(--wx-ticker-lift, 0px)); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .wx-ticker,
+      .wx-ticker * { animation: none !important; }
+      .wx-ticker-track { transform: translate3d(calc(var(--tk-h) * .4), 0, 0); }
+      .event-copy { transition: none; }
+    }
+
+    .wx-ticker-section { display: grid; gap: 8px; }
   </style>
 </head>
 <body>
@@ -6479,6 +6665,17 @@
       <a class="wx-tv-link" href="/tv.html" target="_blank" rel="noopener">Previews, set-up and disconnect →</a>
     </section>
     <div class="wx-debug-sep"></div>
+    <section id="wxTickerSection" class="wx-ticker-section" aria-label="Sofia's weather ticker">
+      <div class="wx-debug-label">Sofia's weather ticker · 06–10</div>
+      <div id="wxTickerStatus" class="wx-mode-note" aria-live="polite">Opens with the panel.</div>
+      <div class="wx-debug-grid four" id="wxTickerTests">
+        <button type="button" data-ticker-test="today" title="Today's real forecast, whatever the time">Today</button>
+        <button type="button" data-ticker-test="cold" title="A made-up cold morning">Cold</button>
+        <button type="button" data-ticker-test="rain" title="A made-up rainy, windy day">Rain</button>
+        <button type="button" data-ticker-test="snow" title="A made-up icy morning with snow">Snow</button>
+      </div>
+    </section>
+    <div class="wx-debug-sep"></div>
     <div class="wx-debug-label">New task drops into Upcoming at</div>
     <div class="wx-debug-grid three" id="wxDebugDrop">
       <button type="button" data-card-drop="first">First</button>
@@ -6490,6 +6687,15 @@
     <button type="button" id="wxDebugTurn">Turn the cards over</button>
   </section>
   <canvas id="weatherPop" class="weather-pop" aria-hidden="true"></canvas>
+  <div id="wxTicker" class="wx-ticker hidden" role="status" title="Tap to hide for this morning">
+    <div class="wx-ticker-stripe" aria-hidden="true"></div>
+    <div class="wx-ticker-band">
+      <div id="wxTickerTrack" class="wx-ticker-track" aria-hidden="true"></div>
+      <div class="wx-ticker-cover" aria-hidden="true"></div>
+      <div class="wx-ticker-badge" aria-hidden="true"><span>!</span></div>
+    </div>
+    <div class="wx-ticker-stripe" aria-hidden="true"></div>
+  </div>
 
   <div id="phoneAppOverlay" class="phone-app-overlay hidden" role="dialog" aria-modal="true" aria-label="HomeDash on a phone">
     <div id="phoneDevice" class="phone-device">
@@ -6994,6 +7200,9 @@
       wxDebugClose: document.getElementById('wxDebugClose'),
       wxDebugShadows: document.getElementById('wxDebugShadows'),
       wxDebugDayRings: document.getElementById('wxDebugDayRings'),
+      wxTicker: document.getElementById('wxTicker'),
+      wxTickerTrack: document.getElementById('wxTickerTrack'),
+      wxTickerStatus: document.getElementById('wxTickerStatus'),
       tvStatus: document.getElementById('tvStatus'),
       tvConnect: document.getElementById('tvConnect'),
       tvUpdate: document.getElementById('tvUpdate'),
@@ -10513,6 +10722,7 @@
       }
       fitKioskToScreen();
       fitClockFace();
+      renderWeatherTicker();
       scheduleHiddenRepeatingTasksHide();
       renderUpcomingPager(allUpcomingCount, upcomingPage, maxUpcomingPage, upcomingLimit, hiddenRepeatsCount, hiddenRepeatsVisible);
 
@@ -15237,6 +15447,7 @@
       // On the phone the Q panel is only the mode switch and the notes.
       if (adminMode) return;
       renderWeatherDebug();
+      refreshTickerStatus();
       loadTvPanel();
     }
 
@@ -15585,6 +15796,485 @@
 
       els.forecastRow.innerHTML = rows;
       renderHourlyWeather(weather, state.weatherFocusDate || new Date());
+    }
+
+    // --- Sofia's weather ticker ---------------------------------------------
+    //
+    // A news strip across the whole screen, just above the Upcoming strip,
+    // from 06:00 to 10:00 on Sofia's days (the blue days of the month view),
+    // and only when the weather she will be out in calls for something: cold,
+    // rain, sleet, snow, ice, wind, heat, or a clear change from yesterday. A
+    // normal day shows nothing. It reads its own small forecast, yesterday and
+    // today hour by hour, because the weather card's starts today and the
+    // ticker compares with yesterday. A tap hides it for the rest of the
+    // morning. The Q panel runs it on today's forecast or a made-up day.
+    const WX_TICKER_SHOW = { from: 6, to: 10 };      // on screen 06:00-09:59
+    const WX_TICKER_LOAD_FROM = 5.75;                // read from 05:45, ready at six
+    const WX_TICKER_DAY = { from: 7, to: 16 };       // the hours she is out
+    const WX_TICKER_REFRESH_MS = 30 * 60 * 1000;
+    const WX_TICKER_RETRY_MS = 5 * 60 * 1000;
+    const WX_TICKER_TEST_MS = 60 * 1000;
+    const WX_TICKER_HIDDEN_KEY = 'homedash.wxTickerHidden';
+    const WX_WET_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99]);
+    const WX_SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
+    const WX_ICE_CODES = new Set([56, 57, 66, 67]);
+    // What she wears, by the coldest hour she is out (air temperature).
+    const WX_TICKER_BANDS = [
+      { min: 15, wear: 'summer clothes and a sun hat' },
+      { min: 8, wear: 'a light jacket or a fleece' },
+      { min: 0, wear: 'a lined outdoor suit over thin wool, hat and gloves' },
+      { min: -8, wear: 'the winter suit over a wool base layer, hat and mittens' },
+      { min: -15, wear: 'an extra wool layer under the winter suit, thick mittens and a neck warmer' },
+      { min: -Infinity, wear: 'two wool layers under the winter suit, thick mittens and a balaclava' }
+    ];
+    const wxTicker = { data: null, day: '', fetchedAt: 0, triedAt: 0, loading: null, failed: false, key: '', leaveTimer: 0, test: null, testTimer: 0, hiddenDay: '' };
+    try {
+      wxTicker.hiddenDay = localStorage.getItem(WX_TICKER_HIDDEN_KEY) || '';
+    } catch {
+      // No storage: a tap hides it until the page reloads.
+    }
+
+    function tickerWeatherStale(now = new Date()) {
+      return !wxTicker.data || wxTicker.day !== dateKey(now) || Date.now() - wxTicker.fetchedAt > WX_TICKER_REFRESH_MS;
+    }
+
+    // Starts a read when one is due and returns its promise, or null when
+    // there is nothing to do (fresh, or a failed read less than five minutes
+    // ago: the wall redraws every minute and must not hammer Open-Meteo).
+    function loadTickerWeather({ force = false } = {}) {
+      if (wxTicker.loading) return wxTicker.loading;
+      if (!force && (!tickerWeatherStale() || Date.now() - wxTicker.triedAt < WX_TICKER_RETRY_MS)) return null;
+      wxTicker.triedAt = Date.now();
+      const url = new URL('https://api.open-meteo.com/v1/forecast');
+      url.search = new URLSearchParams({
+        latitude: WEATHER_CONFIG.lat,
+        longitude: WEATHER_CONFIG.lon,
+        timezone: WEATHER_CONFIG.timezone,
+        hourly: 'temperature_2m,apparent_temperature,precipitation,precipitation_probability,snowfall,weather_code,wind_speed_10m,wind_gusts_10m',
+        wind_speed_unit: 'ms',
+        past_days: '1',
+        forecast_days: '1'
+      }).toString();
+      wxTicker.loading = fetch(url)
+        .then(response => {
+          if (!response.ok) throw new Error(`Forecast ${response.status}`);
+          return response.json();
+        })
+        .then(json => {
+          if (!json?.hourly?.time?.length) throw new Error('Empty forecast');
+          wxTicker.data = json;
+          wxTicker.day = dateKey(new Date());
+          wxTicker.fetchedAt = Date.now();
+          wxTicker.failed = false;
+          return json;
+        })
+        .catch(() => {
+          wxTicker.failed = true;
+          return wxTicker.data;
+        })
+        .finally(() => {
+          wxTicker.loading = null;
+        });
+      return wxTicker.loading;
+    }
+
+    function tickerHours(weather) {
+      const hourly = weather?.hourly;
+      if (!hourly?.time) return [];
+      const at = (name, index) => {
+        const value = hourly[name]?.[index];
+        return Number.isFinite(value) ? value : null;
+      };
+      return hourly.time.map((time, index) => ({
+        day: String(time).slice(0, 10),
+        hour: Number(String(time).slice(11, 13)),
+        temp: at('temperature_2m', index),
+        feels: at('apparent_temperature', index),
+        precip: at('precipitation', index) ?? 0,
+        prob: at('precipitation_probability', index),
+        snow: at('snowfall', index) ?? 0,
+        code: at('weather_code', index),
+        wind: at('wind_speed_10m', index) ?? 0,
+        gust: at('wind_gusts_10m', index) ?? 0
+      })).filter(item => item.temp !== null && Number.isFinite(item.hour));
+    }
+
+    // Rain, sleet, snow or freezing rain in an hour, when it is likely to
+    // come down at all.
+    function tickerPrecipKind(item) {
+      const wetCode = WX_WET_CODES.has(item.code);
+      if (!(item.precip >= 0.2 || (wetCode && (item.prob ?? 100) >= 50))) return null;
+      if (WX_ICE_CODES.has(item.code)) return 'ice';
+      if (WX_SNOW_CODES.has(item.code) || (item.snow > 0 && item.temp <= 0.5)) return 'snow';
+      return item.temp <= 1.5 ? 'slush' : 'rain';
+    }
+
+    function tickerWhen(hours) {
+      const first = hours[0];
+      const end = hours[hours.length - 1] + 1;
+      const fromStart = first <= WX_TICKER_DAY.from;
+      const toEnd = end >= WX_TICKER_DAY.to;
+      if (fromStart && toEnd) return 'all day';
+      if (fromStart) return `until ${pad(end)}:00`;
+      if (toEnd) return `from ${pad(first)}:00`;
+      return `${pad(first)}:00–${pad(end)}:00`;
+    }
+
+    const tickerDeg = value => `${Math.round(value) || 0}°`;
+    const tickerCap = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+    // What today's weather asks of Sofia's clothes, most important first.
+    // Empty on a normal day.
+    function sofiaWeatherAlerts(weather, now = new Date()) {
+      const all = tickerHours(weather);
+      const todayKey = dateKey(now);
+      const yesterdayKey = dateKey(addLocalDays(now, -1));
+      const out = key => all.filter(item => item.day === key && item.hour >= WX_TICKER_DAY.from && item.hour < WX_TICKER_DAY.to);
+      const today = out(todayKey);
+      if (today.length < 3) return [];
+      const yesterday = out(yesterdayKey);
+      const alerts = [];
+
+      const low = Math.min(...today.map(item => item.temp));
+      const high = Math.max(...today.map(item => item.temp));
+      const feels = Math.min(...today.map(item => item.feels ?? item.temp));
+      const band = WX_TICKER_BANDS.findIndex(entry => low >= entry.min);
+      const wear = WX_TICKER_BANDS[band].wear;
+      const yLow = yesterday.length >= 3 ? Math.min(...yesterday.map(item => item.temp)) : null;
+      const yBand = yLow === null ? band : WX_TICKER_BANDS.findIndex(entry => yLow >= entry.min);
+      // Only a change that also changes what she wears, and not a degree
+      // either side of a line.
+      const colderBy = yLow !== null && band > yBand && yLow - low >= 4 ? Math.round(yLow - low) : 0;
+      const milderBy = yLow !== null && band < yBand && low - yLow >= 4 ? Math.round(low - yLow) : 0;
+      const feelsNote = feels <= low - 4 ? `, feels like ${tickerDeg(feels)} in the wind` : '';
+
+      if (low <= -8) {
+        alerts.push({
+          rank: low <= -15 ? 10 : 8,
+          head: 'Dress Sofia warm',
+          tag: low <= -15 ? 'Very cold' : 'Cold',
+          text: `down to ${tickerDeg(low)}${feelsNote}${colderBy ? `, ${colderBy}° colder than yesterday` : ''}. ${tickerCap(wear)}`
+        });
+      } else if (colderBy) {
+        alerts.push({
+          rank: 5,
+          head: 'Dress Sofia warmer than yesterday',
+          tag: 'Colder',
+          text: `down to ${tickerDeg(low)}, ${colderBy}° colder than yesterday${feelsNote}. ${tickerCap(wear)}`
+        });
+      }
+
+      const kinds = today.map(item => ({ item, kind: tickerPrecipKind(item) }));
+      const hoursOf = kind => kinds.filter(entry => entry.kind === kind).map(entry => entry.item.hour);
+      const total = (kind, field) => kinds.filter(entry => entry.kind === kind).reduce((sum, entry) => sum + (entry.item[field] || 0), 0);
+
+      // Ice: freezing rain today, or yesterday's wet freezing overnight.
+      const iceHours = hoursOf('ice');
+      const sinceYesterday = all.filter(item => (item.day === yesterdayKey && item.hour >= WX_TICKER_DAY.from) || (item.day === todayKey && item.hour < WX_TICKER_DAY.from));
+      const wetGround = sinceYesterday.filter(item => item.temp > 0.5).reduce((sum, item) => sum + item.precip, 0) >= 1;
+      const frostyMorning = today.some(item => item.hour < 10 && item.temp <= -0.5);
+      if (iceHours.length) {
+        alerts.push({ rank: 9, head: 'Slippery out today', tag: 'Ice', text: `freezing rain ${tickerWhen(iceHours)}: boots with a good grip or spikes, and extra time on the way` });
+      } else if (wetGround && frostyMorning) {
+        alerts.push({ rank: 9, head: 'Slippery out today', tag: 'Ice', text: `yesterday's wet froze overnight: boots with a good grip or spikes, and extra time on the way` });
+      }
+
+      const rainHours = hoursOf('rain');
+      const rainMm = total('rain', 'precip');
+      if (rainHours.length >= 2 || rainMm >= 1) {
+        const thunder = today.some(item => item.code >= 95);
+        alerts.push({
+          rank: thunder ? 7 : 6,
+          head: 'Rain gear for Sofia',
+          tag: thunder ? 'Thunder' : 'Rain',
+          text: `${tickerWhen(rainHours)}${rainMm >= 0.5 ? `, about ${Math.round(rainMm)} mm` : ''}: rain gear and rubber boots${low <= 5 ? ', wool underneath and wool socks' : ''}${rainMm >= 5 ? '. Spare clothes in her cubby' : ''}`
+        });
+      }
+
+      const slushHours = hoursOf('slush');
+      if (slushHours.length >= 2 || total('slush', 'precip') >= 1) {
+        alerts.push({ rank: 7, head: 'Sleet: waterproof everything', tag: 'Sleet', text: `${tickerWhen(slushHours)}: a waterproof suit over wool, rubber boots with wool socks, waterproof mittens and a spare pair` });
+      }
+
+      const snowHours = hoursOf('snow');
+      const snowCm = total('snow', 'snow');
+      if (snowHours.length >= 2 || snowCm >= 1) {
+        alerts.push({ rank: 6, head: 'Snow gear for Sofia', tag: 'Snow', text: `${tickerWhen(snowHours)}${snowCm >= 0.5 ? `, about ${Math.round(snowCm)} cm` : ''}: winter boots, waterproof mittens and a spare pair in the bag` });
+      }
+
+      const gust = Math.max(...today.map(item => item.gust));
+      const wind = Math.max(...today.map(item => item.wind));
+      if (gust >= 15 || wind >= 10) {
+        alerts.push({ rank: 4, head: 'Windproof for Sofia', tag: 'Wind', text: `gusts up to ${Math.round(Math.max(gust, wind))} m/s: ${low < 8 ? 'a windproof outer layer, the hood and a neck warmer' : 'a windproof jacket'}` });
+      }
+
+      if (high >= 22) {
+        alerts.push({ rank: 4, head: 'Sun hat for Sofia', tag: 'Warm', text: `up to ${tickerDeg(high)}: light clothes, a sun hat, sunscreen and a water bottle` });
+      }
+
+      if (milderBy) {
+        alerts.push({ rank: 2, head: 'Sofia can dress lighter', tag: 'Milder', text: `down to ${tickerDeg(low)}, ${milderBy}° milder than yesterday. ${tickerCap(wear)} is enough` });
+      }
+
+      return alerts.sort((a, b) => b.rank - a.rank);
+    }
+
+    function tickerItemsFor(alerts) {
+      return [{ head: alerts[0].head }, ...alerts.map(({ tag, text }) => ({ tag, text }))];
+    }
+
+    function tickerCopyHtml(items) {
+      const sep = '<span class="wx-tk-sep">◆</span>';
+      return items.map(item => item.head
+        ? `<span class="wx-tk-head">${htmlEscape(item.head)}!</span>`
+        : `<span>${item.tag ? `<span class="wx-tk-tag">${htmlEscape(item.tag)}</span>` : ''}${htmlEscape(item.text || '')}</span>`
+      ).join(sep) + sep;
+    }
+
+    // Two copies side by side, each at least as wide as the screen: the
+    // first slides in from the right, then the pair loops by one copy's
+    // width, so the seam never shows. A constant speed whatever the length.
+    function startTickerScroll() {
+      const track = els.wxTickerTrack;
+      const band = track?.parentElement;
+      if (!track || !band) return;
+      const width = band.clientWidth;
+      // Not laid out (the docked phone hides it): measured again once it is.
+      if (!width) return;
+      const copies = track.querySelectorAll('.wx-tk-copy');
+      copies.forEach(copy => { copy.style.minWidth = `${width}px`; });
+      const loop = copies[0]?.offsetWidth || width;
+      const speed = Math.max(80, (els.wxTicker.offsetHeight || 60) * 1.7);
+      track.style.setProperty('--tk-from', `${width}px`);
+      track.style.setProperty('--tk-a', `${loop}px`);
+      track.style.setProperty('--tk-in', `${(width / speed).toFixed(2)}s`);
+      track.style.setProperty('--tk-loop', `${(loop / speed).toFixed(2)}s`);
+      track.style.animation = 'none';
+      void track.offsetWidth;
+      track.style.animation = '';
+    }
+
+    // Its bottom edge sits just above the Upcoming strip, so it lies over
+    // the bottom of the big photo; the photo's title steps up out of its way.
+    function placeWeatherTicker() {
+      const ticker = els.wxTicker;
+      if (!ticker || ticker.classList.contains('hidden') || phoneApp.open) return;
+      const box = els.displayView?.querySelector('.upcoming-card')?.getBoundingClientRect();
+      if (!box?.height) return;
+      const height = ticker.offsetHeight;
+      const top = Math.max(0, Math.round(box.top - height - Math.min(8, height * 0.1)));
+      ticker.style.top = `${top}px`;
+      const hero = els.heroEvent?.getBoundingClientRect();
+      const copy = els.heroEvent?.querySelector('.event-copy');
+      let lift = 0;
+      if (hero?.height && copy) {
+        const room = parseFloat(getComputedStyle(copy).bottom) || 0;
+        lift = Math.max(0, Math.round(hero.bottom - top - room + 12));
+      }
+      document.body.style.setProperty('--wx-ticker-lift', `${lift}px`);
+    }
+
+    // After a resize, or once the docked phone has gone and the calendar is
+    // back in place: the scroll's distances and the strip's place change.
+    function refitWeatherTicker() {
+      if (!els.wxTicker || els.wxTicker.classList.contains('hidden') || phoneApp.open) return;
+      startTickerScroll();
+      placeWeatherTicker();
+    }
+
+    function showWeatherTicker(items) {
+      const ticker = els.wxTicker;
+      if (!ticker || !els.wxTickerTrack) return;
+      clearTimeout(wxTicker.leaveTimer);
+      const key = JSON.stringify(items);
+      const wasHidden = ticker.classList.contains('hidden') || ticker.classList.contains('is-leaving');
+      ticker.classList.remove('hidden', 'is-leaving');
+      document.body.classList.add('wx-ticker-on');
+      if (wasHidden || key !== wxTicker.key) {
+        wxTicker.key = key;
+        const copy = tickerCopyHtml(items);
+        els.wxTickerTrack.innerHTML = `<div class="wx-tk-copy">${copy}</div><div class="wx-tk-copy">${copy}</div>`;
+        ticker.setAttribute('aria-label', items.map(item => item.head ? `${item.head}!` : `${item.tag ? `${item.tag}: ` : ''}${item.text}.`).join(' '));
+        ticker.classList.remove('is-entering');
+        void ticker.offsetWidth;
+        ticker.classList.add('is-entering');
+        startTickerScroll();
+      }
+      placeWeatherTicker();
+    }
+
+    function hideWeatherTicker() {
+      const ticker = els.wxTicker;
+      document.body.classList.remove('wx-ticker-on');
+      if (!ticker || ticker.classList.contains('hidden') || ticker.classList.contains('is-leaving')) return;
+      wxTicker.key = '';
+      ticker.classList.add('is-leaving');
+      clearTimeout(wxTicker.leaveTimer);
+      wxTicker.leaveTimer = setTimeout(() => {
+        ticker.classList.add('hidden');
+        ticker.classList.remove('is-leaving', 'is-entering');
+        if (els.wxTickerTrack) els.wxTickerTrack.innerHTML = '';
+      }, 420);
+    }
+
+    // Called on every redraw of the wall (at least once a minute), so it
+    // comes up at six and goes at ten by itself.
+    function renderWeatherTicker() {
+      if (adminMode || !els.wxTicker) return;
+      if (wxTicker.test) {
+        if (phoneApp.open) hideWeatherTicker();
+        else showWeatherTicker(wxTicker.test);
+        return;
+      }
+      const now = new Date();
+      const hour = now.getHours() + now.getMinutes() / 60;
+      const morning = hour >= WX_TICKER_LOAD_FROM && hour < WX_TICKER_SHOW.to;
+      const sofiaDay = morning && Boolean(daughterPeriodForDate(now));
+      if (sofiaDay) loadTickerWeather()?.then(() => renderWeatherTicker());
+      const show = sofiaDay
+        && hour >= WX_TICKER_SHOW.from
+        && !phoneApp.open
+        && wxTicker.hiddenDay !== dateKey(now)
+        && wxTicker.day === dateKey(now);
+      const alerts = show ? sofiaWeatherAlerts(wxTicker.data, now) : [];
+      if (alerts.length) showWeatherTicker(tickerItemsFor(alerts));
+      else hideWeatherTicker();
+    }
+
+    // The Q panel's status line: what the ticker does today, and why not.
+    function renderTickerStatus() {
+      const status = els.wxTickerStatus;
+      if (!status) return;
+      const now = new Date();
+      const hour = now.getHours() + now.getMinutes() / 60;
+      if (!daughterPeriodForDate(now)) {
+        status.textContent = 'Not Sofia\'s day today, so no ticker.';
+        return;
+      }
+      if (wxTicker.day !== dateKey(now)) {
+        status.textContent = wxTicker.loading
+          ? 'Sofia\'s day. Reading today\'s forecast…'
+          : wxTicker.failed ? 'Sofia\'s day, but Open-Meteo did not answer. It tries again in a few minutes.' : 'Sofia\'s day.';
+        return;
+      }
+      const alerts = sofiaWeatherAlerts(wxTicker.data, now);
+      if (!alerts.length) {
+        status.textContent = 'Sofia\'s day, and a normal one: no ticker.';
+        return;
+      }
+      const what = tickerCap(alerts.map(alert => alert.tag.toLowerCase()).join(', '));
+      const when = wxTicker.hiddenDay === dateKey(now)
+        ? 'Hidden by a tap for this morning.'
+        : hour < WX_TICKER_SHOW.from ? 'On from 06:00.'
+          : hour < WX_TICKER_SHOW.to ? 'On until 10:00.' : 'It ran 06:00–10:00.';
+      status.textContent = `Sofia's day. ${what}. ${when}`;
+    }
+
+    function refreshTickerStatus() {
+      renderTickerStatus();
+      loadTickerWeather()?.then(() => {
+        renderTickerStatus();
+        renderWeatherTicker();
+      });
+    }
+
+    // A made-up yesterday and today for the Q panel's tests, run through
+    // the same rules as the real forecast.
+    function tickerTestWeather(kind) {
+      const hourly = {
+        time: [], temperature_2m: [], apparent_temperature: [], precipitation: [],
+        precipitation_probability: [], snowfall: [], weather_code: [], wind_speed_10m: [], wind_gusts_10m: []
+      };
+      [addLocalDays(new Date(), -1), startOfLocalDay(new Date())].forEach((day, isToday) => {
+        for (let hour = 0; hour < 24; hour += 1) {
+          // Coldest at two in the night, warmest at two in the afternoon.
+          const swing = Math.sin(((hour - 8) / 24) * Math.PI * 2) * 1.5;
+          let temp;
+          let code = 3;
+          let precip = 0;
+          let prob = 10;
+          let snow = 0;
+          let wind = 3;
+          if (kind === 'cold') {
+            temp = (isToday ? -13 : -3) + swing;
+            code = isToday ? 0 : 2;
+            wind = isToday ? 6 : 2;
+          } else if (kind === 'rain') {
+            temp = (isToday ? 6 : 4) + swing;
+            wind = isToday ? 9 : 3;
+            if (isToday && hour >= 8 && hour < 15) { code = 63; precip = 0.9; prob = 90; }
+          } else {
+            temp = (isToday ? -5 : 2) + swing;
+            if (!isToday && hour >= 12 && hour < 20) { code = 61; precip = 0.8; prob = 85; }
+            if (isToday && hour >= 10 && hour < 17) { code = 73; precip = 0.4; prob = 85; snow = 0.6; }
+          }
+          hourly.time.push(`${dateKey(day)}T${pad(hour)}:00`);
+          hourly.temperature_2m.push(temp);
+          hourly.apparent_temperature.push(temp - wind * 0.9);
+          hourly.precipitation.push(precip);
+          hourly.precipitation_probability.push(prob);
+          hourly.snowfall.push(snow);
+          hourly.weather_code.push(code);
+          hourly.wind_speed_10m.push(wind);
+          hourly.wind_gusts_10m.push(wind * 1.8);
+        }
+      });
+      return { hourly };
+    }
+
+    // The Q panel's test: shows the ticker for a minute (a tap ends it
+    // sooner), whatever the time and whoever's day it is.
+    async function testWeatherTicker(kind) {
+      if (adminMode) return;
+      closeWeatherDebug();
+      const labels = { today: 'today\'s forecast', cold: 'a made-up cold morning', rain: 'a made-up rainy, windy day', snow: 'a made-up icy morning with snow' };
+      let alerts;
+      if (kind === 'today') {
+        if (tickerWeatherStale()) await loadTickerWeather({ force: true });
+        alerts = wxTicker.day === dateKey(new Date()) ? sofiaWeatherAlerts(wxTicker.data) : null;
+      } else {
+        alerts = sofiaWeatherAlerts(tickerTestWeather(kind));
+      }
+      const items = [{ tag: 'Test', text: labels[kind] || 'the ticker' }];
+      if (alerts === null) items.push({ text: 'no forecast: Open-Meteo did not answer' });
+      else if (!alerts.length) items.push({ head: 'A normal day' }, { text: 'nothing to dress Sofia for, so no ticker this morning' });
+      else items.push(...tickerItemsFor(alerts));
+      clearTimeout(wxTicker.testTimer);
+      wxTicker.test = items;
+      wxTicker.testTimer = setTimeout(endTickerTest, WX_TICKER_TEST_MS);
+      renderWeatherTicker();
+    }
+
+    function endTickerTest() {
+      clearTimeout(wxTicker.testTimer);
+      if (!wxTicker.test) return;
+      wxTicker.test = null;
+      hideWeatherTicker();
+      // Straight back to the real one, if this morning has one.
+      setTimeout(renderWeatherTicker, 450);
+    }
+
+    function bindWeatherTicker() {
+      if (adminMode || !els.wxTicker) return;
+      els.wxTicker.addEventListener('click', event => {
+        event.stopPropagation();
+        if (wxTicker.test) {
+          endTickerTest();
+          return;
+        }
+        wxTicker.hiddenDay = dateKey(new Date());
+        try {
+          localStorage.setItem(WX_TICKER_HIDDEN_KEY, wxTicker.hiddenDay);
+        } catch {
+          // Hidden until the page reloads.
+        }
+        hideWeatherTicker();
+      });
+      window.addEventListener('resize', refitWeatherTicker);
+      document.getElementById('wxTickerTests')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-ticker-test]');
+        if (button) testWeatherTicker(button.dataset.tickerTest);
+      });
     }
 
 
@@ -22953,6 +23643,7 @@ Cancel = choose whether to delete the whole series.`);
       clearTimeout(phoneApp.readyTimer);
       if (weatherDebug.open) closeWeatherDebug();
       phoneApp.open = true;
+      renderWeatherTicker();
       phoneApp.docked = phoneDockWanted();
       overlay.classList.toggle('is-docked', phoneApp.docked);
       document.body.classList.toggle('phone-docked', phoneApp.docked);
@@ -23001,6 +23692,7 @@ Cancel = choose whether to delete the whole series.`);
         processPendingWrites({ silent: true }).catch(() => {});
         weatherFxSync();
         fitKioskToScreen();
+        refitWeatherTicker();
       }, wasDocked ? 620 : 260);
       // What the phone saved is in this browser's storage already; draw it now,
       // which is when a new task drops into the strip. Then check the server.
@@ -23196,6 +23888,7 @@ Cancel = choose whether to delete the whole series.`);
       bindCalSettings();
       bindNotesView();
       bindWeatherDebug();
+      bindWeatherTicker();
       bindQPanelHolds();
       bindTodoPanel();
       bindAdminTodos();

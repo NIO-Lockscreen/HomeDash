@@ -736,6 +736,60 @@ family tasks, win where they apply. It is a still ring, with nothing animated,
 and it belongs to that one screen (the phone's list is left as it is). A period
 moved on another screen shows within a minute, as the wall redraws.
 
+## Sofia's weather ticker
+
+On a morning when Sofia's clothes need some thought, a news ticker runs across
+the whole width of the wall, just above the Upcoming strip, over the bottom of
+the big photo: *DRESS SOFIA WARM! ◆ COLD down to −9°, feels like −17° in the
+wind, 10° colder than yesterday. An extra wool layer under the winter suit,
+thick mittens and a neck warmer ◆ SNOW from 11:00, about 4 cm: winter boots,
+waterproof mittens and a spare pair in the bag ◆ …*
+
+It is there only when all of these hold:
+
+- **06:00 to 10:00**, by the screen's clock. The wall redraws every minute, so
+  it comes and goes by itself.
+- **One of Sofia's days**: the blue days of the month view, hand edits included,
+  both handover days counted.
+- **The day is not a normal one.** The weather she is out in, 07:00 to 16:00,
+  has to call for something. A dry day in the usual range shows nothing at all.
+
+What counts, most important first (the first one's headline leads the ticker):
+
+| | When | It says |
+|---|---|---|
+| Very cold / Cold | the coldest hour at −15° / −8° or lower | what to wear for that cold, and how much colder than yesterday |
+| Ice | freezing rain, or yesterday's wet freezing overnight (1 mm or more above 0° since yesterday morning, then a frosty morning) | grippy boots or spikes, extra time |
+| Thunder / Rain | 2 hours or more of rain, or 1 mm | when, how much, rain gear and rubber boots; wool under it at 5° or less; spare clothes from 5 mm |
+| Sleet | the same, at 1.5° or less | a waterproof suit over wool, waterproof mittens and a spare pair |
+| Snow | 2 hours or more of snow, or 1 cm | when, how much, winter boots and waterproof mittens |
+| Colder | colder than yesterday by 4° or more *and* into a colder clothing band | the clothes for today's band |
+| Wind | gusts of 15 m/s or wind of 10 m/s | a windproof layer, hood and neck warmer |
+| Warm | 22° or more | sun hat, sunscreen, water |
+| Milder | the other way round from Colder | that lighter clothes will do |
+
+An hour counts as wet when its weather code is rain, snow or drizzle with a
+chance of 50% or more, or 0.2 mm or more is forecast. The clothing bands go by
+the coldest hour she is out (air temperature, not *feels like*, which the text
+gives when the wind takes off 4° or more): 15° and up, 8°, 0°, −8°, −15° and
+below. The rules are `sofiaWeatherAlerts` in `index.html`; the thresholds and
+the clothes are the `WX_TICKER_*` constants just above it.
+
+- **Its own forecast.** It reads Open-Meteo for yesterday and today, hour by
+  hour (the weather card's forecast starts today, and the ticker compares with
+  yesterday). Only on Sofia's days, from 05:45 to 10:00, at most every half
+  hour, and five minutes apart after a failed read. No key, nothing stored on
+  the server.
+- **A tap hides it** for the rest of that morning, on that screen.
+- **It keeps out of the way.** The big photo's title steps up above it. It is
+  under every overlay, and hidden while the phone app is out. It pauses while
+  the camera dimmer has dimmed the screen. With reduced motion it stands still,
+  showing the headline and the first line.
+- **The look**: a glowing salmon band between two thin stripes on black, dark
+  condensed capitals, a dark *!* box at the right end that the text comes out
+  from behind, and a flash as the band snaps open. Only transforms and opacity
+  move.
+
 ## Work mode
 
 A screen can be put in **work mode**. It then shows only the tasks made in work
@@ -1282,7 +1336,8 @@ On the wall display, press **Q** (or hold the date under the clock) to open a
 small panel in the top right corner, the **Q panel**. Its first section is the
 screen's **Mode** (see *Work mode*), then **Notes** (see *Notes*), then **Open
 the phone app** (see *The phone app on the wall*), then the **TV screensaver**
-(see *The TV screensaver* below):
+(see *The TV screensaver* below), then **Sofia's weather ticker** (see *Sofia's
+weather ticker*):
 
 - A status line: how many pictures are in the TV album, when the album was last
   checked, or what is wrong.
@@ -1300,6 +1355,14 @@ the last update. After **Update the TV now** it says how many pictures were
 uploaded and how many are in the album, as the update itself counted them. The
 PIN is the admin PIN the screen already has; without one, the
 first TV button asks for it.
+
+**Sofia's weather ticker** says what the ticker does today and why: not
+Sofia's day, a normal day, or which alerts it has and until when. **Today**,
+**Cold**, **Rain** and **Snow** close the panel and run the ticker for a minute
+(a tap ends it sooner), whatever the time or the day: *Today* on today's real
+forecast (or *A normal day* when there is nothing to say), the others on a
+made-up yesterday and today put through the same rules: a cold snap, a rainy and
+windy day, and an icy morning with snow coming.
 
 The tests follow:
 
