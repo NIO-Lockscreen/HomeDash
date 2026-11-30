@@ -23117,6 +23117,8 @@ Cancel = choose whether to delete the whole series.`);
     function layoutSwitchOnHold() {
       if (tentView.active || tentView.candidate) return true;
       if (isTypingIntoField(document.activeElement)) return true;
+      // A note half written in the Q panel, even with the keyboard put away.
+      if (noteEditorDirty()) return true;
       if (!adminMode) return phoneApp.open;
       return Boolean(els.adminView?.classList.contains('editor-open')
         || isShown(els.daughterPeriodEditor)
