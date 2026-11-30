@@ -751,7 +751,8 @@ switching the desk's laptop to work does not change the wall or anybody's phone.
 - **Wall**: press **Q**, or (no keyboard) **hold the date** under the clock for
   about a second. A plain tap on the date still does what it always did.
 - **Phone / admin page**: **hold the clock** in the top right for about a second,
-  or press **Q** on a keyboard. On the phone the Q panel is only the mode switch.
+  or press **Q** on a keyboard. On the phone the Q panel is only the mode switch
+  and the notes (see *Notes*).
 
 The panel's **Mode · this screen** section has **Family** / **Work**, and below
 them **Family calendar: hidden / shown**. The choice survives reloads and the
@@ -838,15 +839,13 @@ the tick. The rules live in `api/_todos.js`.
 ## Calendar settings
 
 The **Settings** cog in the pull-out panel by the clock (see *YouTube from your
-phone*) opens one sheet with three parts. The first two belong to that one
-screen, like Event borders always has; the notes are shared with every screen
-and phone.
+phone*) opens one sheet with two parts. Both belong to that one screen, like
+Event borders always has.
 
 - **Event frame** — *Blue Sofia frame* is the Event borders switch (see
   *Event borders*). The Q panel and the month view's footer show the same
   setting.
 - **Birthdays** — *Show birthdays* and *All birthdays*.
-- **Notes** — notes kept in the cloud.
 
 The sheet closes from its ×, a tap beside it, Escape, or the five-minute idle
 reset.
@@ -876,13 +875,22 @@ birthdays. The rule is `BIRTHDAY_TITLE` in `index.html`.
 The list is worked out from the tasks each time it is shown, so a birthday task
 saved on the phone is in it within the minute. Nothing extra is stored.
 
-### Notes
+## Notes
 
-**+ New note** opens a title and a text box; line breaks are kept. Tap a note
-to read or change it; **Save** sends it, **Delete** asks for a second tap. The
-same notes are under **Notes** on the phone, between the to-do list and the
-stock pictures. Like the to-do list, writing needs the admin PIN saved on the
-device; reading does not.
+Notes are kept in the cloud and shared by every screen and phone. They are
+**made only in the Q panel**, in its *Notes* section under the mode switch: on
+the wall press **Q** or hold the date under the clock; on a phone hold the
+clock in the top right (or press **Q**). **+ New note** opens a title and a
+text box; line breaks are kept. Tap a note to change it; **Save** sends it,
+**Delete** asks for a second tap (*Sure?*). Like the to-do list, writing needs
+the admin PIN saved on the device.
+
+**The note icon.** While there is at least one note, the wall shows a note icon
+beside the to-do chip under the clock: the same chip, with the icon alone. With
+no notes there is no icon. A tap shows every note, newest first, in full, to
+read only; nothing can be written there. It closes from its ×, a tap beside it,
+Escape or the idle reset. It is a quiet way in for everybody, while the Q
+panel, where notes are written, stays hidden.
 
 - **Stored** in `events.json` as `notes`, like the to-do list: no extra Blob
   read, and the version marker carries a change to every screen within the
@@ -896,13 +904,13 @@ device; reading does not.
   once somebody is typing it keeps their text and says *Changed on another
   screen meanwhile*. A note deleted elsewhere while open can still be saved, as
   a new note.
-- **Half written.** If the idle reset closes the sheet in the middle of a note,
-  the note is still open, as it was, the next time the sheet is opened. A page
-  reload loses it (the wall reloads itself after a deploy once it is idle), so
-  save before walking away.
+- **Half written.** If the idle reset closes the Q panel in the middle of a
+  note, the note is still open, as it was, the next time the panel is opened. A
+  page reload loses it (the wall reloads itself after a deploy once it is idle),
+  so save before walking away.
 - **Not secret.** `/api/events` is public to read (the car lockscreen's widget
   reads it), and it carries the notes like it carries the tasks and the to-do
-  list. Keep passwords and door codes out of them; the sheet says so too.
+  list. Keep passwords and door codes out of them; the Q panel says so too.
 
 ## The phone app on the wall
 
@@ -1237,8 +1245,9 @@ unless a flare, a shooting star or a gust is on.
 
 On the wall display, press **Q** (or hold the date under the clock) to open a
 small panel in the top right corner, the **Q panel**. Its first section is the
-screen's **Mode** (see *Work mode*), then **Open the phone app** (see *The phone
-app on the wall*), then the **TV screensaver** (see *The TV screensaver* below):
+screen's **Mode** (see *Work mode*), then **Notes** (see *Notes*), then **Open
+the phone app** (see *The phone app on the wall*), then the **TV screensaver**
+(see *The TV screensaver* below):
 
 - A status line: how many pictures are in the TV album, when the album was last
   checked, or what is wrong.

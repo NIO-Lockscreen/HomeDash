@@ -4472,8 +4472,7 @@
     }
 
     /* Calendar settings, from the cog in the pull-out panel. One sheet with
-       three views: the settings themselves, the birthday list, and a note
-       open for editing (the other sections step aside for it). */
+       two views: the settings themselves and the birthday list. */
     .cal-settings-modal { width: min(560px, 100%); }
     .cal-settings-modal .config-title { font-size: clamp(32px, 5.4vw, 46px); }
 
@@ -4491,13 +4490,9 @@
       touch-action: manipulation;
     }
 
-    .cal-settings-modal[data-view="main"] .cs-back,
-    .cal-settings-modal[data-view="note"] .cs-back { display: none; }
+    .cal-settings-modal[data-view="main"] .cs-back { display: none; }
     .cal-settings-modal[data-view="birthdays"] .cs-view-main { display: none; }
     .cal-settings-modal:not([data-view="birthdays"]) .cs-view-birthdays { display: none; }
-    .cal-settings-modal[data-view="note"] .cs-frame-section,
-    .cal-settings-modal[data-view="note"] .cs-birthday-section,
-    .cal-settings-modal[data-view="note"] .cs-notes-section > .config-section-title { display: none; }
 
     .cs-row {
       width: 100%;
@@ -4589,63 +4584,99 @@
       line-height: 1.4;
     }
 
-    /* Notes: the same list and editor on the wall's settings sheet and in the
-       phone's Notes section. */
-    .cs-notes { display: grid; gap: 10px; }
-    .cs-note-list { display: grid; gap: 8px; }
+    /* Notes, in the Q panel (on the wall and on the phone). The panel's
+       buttons keep their own look; a note in the list is a small card. */
+    .wx-notes-section { display: grid; gap: 8px; }
+    .cs-notes { display: grid; gap: 8px; }
+    .cs-note-list { display: grid; gap: 6px; }
 
-    .cs-note {
+    .wx-notes-section .cs-note {
       width: 100%;
       display: grid;
-      gap: 4px;
-      padding: 12px 14px;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.92);
-      color: var(--ink);
-      font: inherit;
+      gap: 3px;
+      padding: 9px 11px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 650;
       text-align: left;
-      cursor: pointer;
       touch-action: manipulation;
     }
 
-    .cs-note:active { background: rgba(255, 255, 255, 0.6); }
+    .wx-notes-section .cs-note:active { background: rgba(255, 255, 255, 0.6); }
     .cs-note-title { font-weight: 900; overflow-wrap: anywhere; }
 
     .cs-note-preview {
       display: -webkit-box;
       -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
+      -webkit-line-clamp: 2;
       overflow: hidden;
       color: #5f574f;
-      font-size: 14px;
-      font-weight: 650;
-      line-height: 1.38;
+      font-size: 12.5px;
+      line-height: 1.35;
       white-space: pre-line;
       overflow-wrap: anywhere;
     }
 
-    .cs-note-meta { color: var(--muted); font-size: 12px; font-weight: 800; }
+    .cs-note-meta { color: var(--muted); font-size: 11.5px; font-weight: 800; }
     .cs-note-meta .is-pending { color: #9c4a29; }
+    .cs-note-new { touch-action: manipulation; }
 
-    .cs-note-new {
-      justify-self: start;
-      touch-action: manipulation;
-    }
+    .cs-note-editor { display: grid; gap: 8px; }
 
-    .cs-note-editor { display: grid; gap: 10px; }
-    .cs-note-editor input { font-weight: 900; font-size: 17px; }
-
+    /* 16px keeps a phone from zooming in on the field. */
+    .cs-note-editor input,
     .cs-note-editor textarea {
-      min-height: 190px;
+      padding: 10px 12px;
+      border-radius: 12px;
       font: inherit;
       font-size: 16px;
-      line-height: 1.45;
     }
 
-    .cs-note-status { min-height: 18px; }
+    .cs-note-editor input { font-weight: 900; }
+    .cs-note-editor textarea { min-height: 160px; line-height: 1.45; }
+    .cs-note-status { min-height: 16px; }
     .cs-note-status.is-error { color: #8d4138; }
-    .cs-note-editor .button-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .cs-note-actions {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+
+    .wx-debug button.is-danger { color: #8d4138; border-color: rgba(141, 65, 56, 0.28); }
+    .wx-debug button.is-danger.is-armed { background: #8d4138; border-color: #8d4138; color: #fff; }
+    .wx-notes-section .config-help { font-size: 11.5px; line-height: 1.38; }
+
+    /* The notes, to read, from the note icon under the clock. */
+    .notes-view-modal { width: min(600px, 100%); }
+    .notes-view-list { display: grid; gap: 10px; }
+
+    .notes-view-note {
+      display: grid;
+      gap: 6px;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.9);
+    }
+
+    .notes-view-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 900;
+      letter-spacing: -.01em;
+      overflow-wrap: anywhere;
+    }
+
+    .notes-view-text {
+      color: #4d463f;
+      font-size: 16px;
+      font-weight: 650;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
 
     /* QR code and player for a YouTube link sent from a phone. */
     .video-overlay {
@@ -5029,8 +5060,9 @@
 
     .scope-suffix { color: var(--work); }
 
-    /* The chips under the date: the to-do list, and in work mode the mode
-       pill, whose tap shows or hides the family calendar. */
+    /* The chips under the date: the to-do list, the note icon while there is
+       a note, and in work mode the mode pill, whose tap shows or hides the
+       family calendar. */
     .clock-chips {
       display: flex;
       justify-content: center;
@@ -5066,6 +5098,8 @@
     .clock-chip .chip-count { font-variant-numeric: tabular-nums; }
     .clock-chip.is-quiet { opacity: .72; }
     .clock-chip.is-on { background: #2f2b27; border-color: #2f2b27; color: #fff; opacity: 1; }
+    /* The note icon: the same chip, the icon alone (only while there is a note). */
+    .clock-chip.note-chip { justify-content: center; }
     body.work-mode .todo-chip.is-on { background: var(--work-ink); border-color: var(--work-ink); }
 
     .mode-pill {
@@ -5428,7 +5462,7 @@
     .wx-debug button.is-on.is-work { background: var(--work); border-color: var(--work); }
     .wx-mode-note { color: var(--muted); font-size: 12px; font-weight: 700; line-height: 1.35; }
     .wx-debug-sep { height: 1px; background: var(--line); margin: 2px 0; }
-    .wx-debug.is-admin > :not(.wx-debug-head):not(.wx-mode-section) { display: none !important; }
+    .wx-debug.is-admin > :not(.wx-debug-head):not(.wx-mode-section):not(.wx-notes-sep):not(.wx-notes-section) { display: none !important; }
     .wx-debug.is-admin { top: max(18px, env(safe-area-inset-top)); }
 
     /* Phone and desktop admin: the to-do list and the stock pictures fold out
@@ -5944,7 +5978,7 @@
         <div id="clockFace" class="clock-face">
           <div class="time-line"><span id="timeDisplay">10:42</span><span id="ampmDisplay" class="ampm" aria-hidden="true"></span></div>
           <div id="dateDisplay" class="date-line">Monday, May 12</div>
-          <div id="clockChips" class="clock-chips" aria-label="To-do list and mode"></div>
+          <div id="clockChips" class="clock-chips" aria-label="To-do list, notes and mode"></div>
           <div id="weekView" class="week-view" aria-label="Week overview"></div>
         </div>
       </article>
@@ -6049,16 +6083,6 @@
           <span class="fold-head-right"><span id="adminTodoCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true">⌄</span></span>
         </button>
         <div id="adminTodoBody" class="admin-fold-body"></div>
-      </section>
-      <section id="adminNotesFold" class="admin-fold is-collapsed hidden" aria-label="Notes">
-        <button id="adminNotesToggle" class="reminder-menu-toggle" type="button" aria-expanded="false" aria-controls="adminNotesBody">
-          <span class="reminder-menu-toggle-text">
-            <span class="phone-reminder-menu-title">Notes</span>
-            <span class="reminder-menu-toggle-subtitle">Shared with the wall and every phone.</span>
-          </span>
-          <span class="fold-head-right"><span id="adminNotesCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true">⌄</span></span>
-        </button>
-        <div id="adminNotesBody" class="admin-fold-body"></div>
       </section>
       <section id="adminStockFold" class="admin-fold is-collapsed hidden" aria-label="Stock pictures">
         <button id="adminStockToggle" class="reminder-menu-toggle" type="button" aria-expanded="false" aria-controls="adminStockBody">
@@ -6426,6 +6450,11 @@
       <button type="button" id="wxModeFamily">Family calendar: hidden</button>
       <div id="wxModeNote" class="wx-mode-note"></div>
     </section>
+    <div class="wx-debug-sep wx-notes-sep"></div>
+    <section id="wxNotesSection" class="wx-notes-section" aria-label="Notes">
+      <div class="wx-debug-label">Notes · every screen</div>
+      <div id="wxNotesRoot" class="cs-notes"></div>
+    </section>
     <button type="button" id="wxPhoneApp"><svg viewBox="0 0 24 30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="1.5" width="18" height="27" rx="4.5"/><path d="M9.5 5h5" stroke-linecap="round"/><path d="M9 25h6" stroke-linecap="round" stroke-width="1.6"/></svg><span>Open the phone app<small>Add and change tasks here, as on a phone</small></span></button>
     <div class="wx-debug-sep"></div>
     <section id="tvSection" class="wx-tv-section" aria-label="TV screensaver">
@@ -6535,15 +6564,14 @@
   </div>
 
   <!-- Calendar settings, from the cog in the pull-out panel (display only).
-       The event frame and the birthdays switch belong to this screen; the
-       notes are shared with every screen. -->
+       The event frame and the birthdays switch belong to this screen. -->
   <div id="calSettingsOverlay" class="config-overlay cal-settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="calSettingsTitle">
     <section id="calSettingsModal" class="config-modal cal-settings-modal" data-view="main">
       <div class="config-head">
         <div>
           <button id="calSettingsBackBtn" class="cs-back" type="button">‹ Settings</button>
           <h2 id="calSettingsTitle" class="config-title">Calendar settings</h2>
-          <div id="calSettingsSubtitle" class="config-subtitle">The frame and birthdays are for this screen. Notes are shared with every screen.</div>
+          <div id="calSettingsSubtitle" class="config-subtitle">Both switches belong to this screen.</div>
         </div>
         <button id="calSettingsCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
       </div>
@@ -6575,12 +6603,23 @@
             <span class="cs-row-end"><span id="csBirthdayCount" class="fold-count"></span><span class="cs-chevron" aria-hidden="true">›</span></span>
           </button>
         </section>
-        <section class="config-section cs-notes-section">
-          <h3 class="config-section-title">Notes</h3>
-          <div id="csNotesRoot" class="cs-notes"></div>
-        </section>
       </div>
       <div id="csBirthdayList" class="cs-view-birthdays cs-birthday-list"></div>
+    </section>
+  </div>
+
+  <!-- The notes, to read: the note icon under the clock opens this. Notes
+       are written and changed in the Q panel. -->
+  <div id="notesViewOverlay" class="config-overlay notes-view-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notesViewTitle">
+    <section class="config-modal notes-view-modal">
+      <div class="config-head">
+        <div>
+          <h2 id="notesViewTitle" class="config-title">Notes</h2>
+          <div class="config-subtitle">Written and changed in the Q panel.</div>
+        </div>
+        <button id="notesViewCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div id="notesViewList" class="notes-view-list"></div>
     </section>
   </div>
 
@@ -6689,7 +6728,6 @@
     const STOCK_CACHE_KEY = 'homeOrganizerStockV1';
     // The notes ride there too (see api/_notes.js, whose limits these mirror).
     const NOTES_CACHE_KEY = 'homeOrganizerNotesV1';
-    const NOTES_MENU_EXPANDED_KEY = 'homeOrganizerNotesMenuExpanded';
     const NOTE_MAX_TITLE = 80;
     const NOTE_MAX_TEXT = 4000;
     // Ticks and additions wait this long for more before they are sent, so a
@@ -6786,7 +6824,6 @@
       serverStock: null,
       // The server's notes; what is shown is these plus queued changes.
       serverNotes: { items: {}, deleted: {} },
-      notesMenuExpanded: localStorage.getItem(NOTES_MENU_EXPANDED_KEY) === '1',
       renderedSharedListsJson: '',
       todoFlushTimer: null,
       // Which panel the weather card shows when it is not the day selector:
@@ -6978,7 +7015,10 @@
       csBirthdayNext: document.getElementById('csBirthdayNext'),
       csBirthdayCount: document.getElementById('csBirthdayCount'),
       csBirthdayList: document.getElementById('csBirthdayList'),
-      csNotesRoot: document.getElementById('csNotesRoot'),
+      wxNotesRoot: document.getElementById('wxNotesRoot'),
+      notesViewOverlay: document.getElementById('notesViewOverlay'),
+      notesViewList: document.getElementById('notesViewList'),
+      notesViewCloseBtn: document.getElementById('notesViewCloseBtn'),
       videoQrOverlay: document.getElementById('videoQrOverlay'),
       videoQrCode: document.getElementById('videoQrCode'),
       videoQrStatus: document.getElementById('videoQrStatus'),
@@ -9176,6 +9216,7 @@
         || isOverlayOpen(els.videoQrOverlay)
         || isOverlayOpen(els.videoPlayerOverlay)
         || isOverlayOpen(els.calSettingsOverlay)
+        || isOverlayOpen(els.notesViewOverlay)
         || (phoneApp.open && !phoneApp.docked);
     }
 
@@ -9203,8 +9244,8 @@
       if (isOverlayOpen(els.configOverlay)) closeConfigMenu();
       if (isOverlayOpen(els.dangerOverlay)) closeDangerMenu();
       if (isOverlayOpen(els.videoQrOverlay)) closeVideoQr();
-      // A note half written in the settings stays open in them for next time.
       if (isOverlayOpen(els.calSettingsOverlay)) closeCalSettings();
+      if (isOverlayOpen(els.notesViewOverlay)) closeNotesView();
       closePhoneApp();
       // A playing video keeps the watchdog fed (setVideoPlaying) and is never
       // idle; a paused or finished one is.
@@ -10819,7 +10860,7 @@
       // have to re-blur a moving canvas every frame.
       const observer = new MutationObserver(() => weatherFxSync());
       [document.body, els.displayView, els.weatherCard, els.weatherOverlay, els.monthOverlay, els.configOverlay,
-        els.dangerOverlay, els.videoQrOverlay, els.videoPlayerOverlay, els.calSettingsOverlay]
+        els.dangerOverlay, els.videoQrOverlay, els.videoPlayerOverlay, els.calSettingsOverlay, els.notesViewOverlay]
         .filter(Boolean)
         .forEach(element => observer.observe(element, { attributes: true, attributeFilter: ['class'] }));
       document.addEventListener('visibilitychange', weatherFxSync);
@@ -15188,7 +15229,8 @@
       weatherDebug.open = true;
       els.wxDebug.classList.remove('hidden');
       renderWorkModeControls();
-      // On the phone the Q panel is only the mode switch.
+      showNotesInQPanel();
+      // On the phone the Q panel is only the mode switch and the notes.
       if (adminMode) return;
       renderWeatherDebug();
       loadTvPanel();
@@ -15209,6 +15251,7 @@
     function bindWeatherDebug() {
       if (!els.wxDebug) return;
       bindWorkModeControls();
+      bindNotes();
       if (adminMode) {
         els.wxDebug.classList.add('is-admin');
         const hint = document.getElementById('wxDebugHint');
@@ -15922,7 +15965,7 @@
       });
 
       const startHold = event => {
-        if (event.target.closest?.('.month-modal, .config-modal, .cal-settings-overlay, .weather-modal, .danger-modal, .task-action-sheet, .edge-panel, .video-overlay, .tent-view, .wx-debug, .todo-panel, .clock-chips, .phone-app-overlay, input, textarea, button, select, a')) return;
+        if (event.target.closest?.('.month-modal, .config-modal, .cal-settings-overlay, .notes-view-overlay, .weather-modal, .danger-modal, .task-action-sheet, .edge-panel, .video-overlay, .tent-view, .wx-debug, .todo-panel, .clock-chips, .phone-app-overlay, input, textarea, button, select, a')) return;
         if (els.monthOverlay && !els.monthOverlay.classList.contains('hidden')) return;
         state.longPressOpened = false;
         clearTimeout(state.longPressTimer);
@@ -21130,7 +21173,8 @@ Cancel = choose whether to delete the whole series.`);
       const json = JSON.stringify([effectiveTodos(), effectiveStock(), workMode, effectiveNotes(), [...pendingNoteIds()]]);
       if (json === state.renderedSharedListsJson) return;
       state.renderedSharedListsJson = json;
-      renderNotes(adminMode ? 'admin' : 'wall');
+      renderNotes();
+      if (!adminMode && isOverlayOpen(els.notesViewOverlay)) renderNotesView();
       if (adminMode) {
         renderAdminTodos();
         renderAdminStock();
@@ -21223,6 +21267,7 @@ Cancel = choose whether to delete the whole series.`);
       const todoOn = Boolean(els.displayView?.classList.contains('todo-mode'));
       const todoLabel = openCount ? `<span class="chip-count">${openCount}</span> to do` : 'To-do';
       let html = `<button class="clock-chip todo-chip${todoOn ? ' is-on' : ''}${!openCount && !todoOn ? ' is-quiet' : ''}" type="button" data-todo-chip aria-pressed="${todoOn}">${CHECKLIST_SVG}<span>${todoLabel}</span></button>`;
+      html += noteChipHtml();
       if (workMode.on) {
         html += `<button class="clock-chip mode-pill" type="button" data-mode-pill aria-pressed="${workMode.showFamily}" aria-label="Work mode. ${workMode.showFamily ? 'Hide' : 'Show'} the family calendar">${BRIEFCASE_SVG}<span>Work <span class="mode-pill-sub">· ${workMode.showFamily ? '+ family' : 'family hidden'}</span></span></button>`;
       }
@@ -21371,6 +21416,10 @@ Cancel = choose whether to delete the whole series.`);
           setCardPanel(els.displayView.classList.contains('todo-mode') ? 'weather' : 'todo');
           return;
         }
+        if (event.target.closest('[data-note-chip]')) {
+          openNotesView();
+          return;
+        }
         if (event.target.closest('[data-mode-pill]')) setWorkShowFamily(!workMode.showFamily);
       });
 
@@ -21494,8 +21543,9 @@ Cancel = choose whether to delete the whole series.`);
     // Notes: free text in the cloud, shared by every screen and phone. They
     // ride in events.json like the to-do list (the rules are in
     // api/_notes.js), so every refresh brings them along and the version
-    // marker carries their changes. The same list and editor show on the
-    // wall, in the calendar settings, and on the phone, under Notes.
+    // marker carries their changes. They are made, changed and deleted in the
+    // Q panel only (on the wall and on the phone); on the wall a note icon
+    // beside the to-do chip shows them, to read.
 
     function normalizeNotesShape(value) {
       const source = value && typeof value === 'object' ? value : {};
@@ -21600,24 +21650,13 @@ Cancel = choose whether to delete the whole series.`);
     }
 
     // The server refused a note for good (too many notes, say): the change has
-    // left the queue, so it has to be said where the notes are.
+    // left the queue, so it has to be said where notes are made.
     function noteSaveRefused(op, error) {
-      const message = `A note was not saved: ${error?.message || 'the server refused it.'}`;
-      Object.values(notesUi).forEach(ui => {
-        ui.notice = message;
-      });
+      noteUi.notice = `A note was not saved: ${error?.message || 'the server refused it.'}`;
     }
 
-    // What each place showing the notes has open. The wall and the phone are
-    // never the same page, but the code is shared.
-    const notesUi = {
-      wall: { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0, deleteTimer: null, notice: '' },
-      admin: { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0, deleteTimer: null, notice: '' }
-    };
-
-    function notesRoot(kind) {
-      return kind === 'admin' ? document.getElementById('adminNotesBody') : els.csNotesRoot;
-    }
+    // The note open in the Q panel, if any.
+    const noteUi = { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0, deleteTimer: null, notice: '' };
 
     function noteStampLabel(iso) {
       const date = parseEventDate(iso);
@@ -21632,39 +21671,43 @@ Cancel = choose whether to delete the whole series.`);
       return new Intl.DateTimeFormat(undefined, options).format(date);
     }
 
-    function noteRowHtml(note, pending) {
+    // A note with no title is headed by its first line.
+    function noteHeading(note) {
+      if (note.title) return { title: note.title, body: note.text.trim() };
       const lines = note.text.split('\n');
-      const firstLine = lines.findIndex(line => line.trim());
-      // A note with no title is headed by its first line.
-      const title = note.title || (firstLine >= 0 ? lines[firstLine].trim() : 'Note');
-      const preview = (note.title ? note.text : lines.slice(firstLine + 1).join('\n')).trim();
+      const first = lines.findIndex(line => line.trim());
+      return { title: first >= 0 ? lines[first].trim() : 'Note', body: lines.slice(first + 1).join('\n').trim() };
+    }
+
+    function noteRowHtml(note, pending) {
+      const { title, body } = noteHeading(note);
       const meta = [htmlEscape(noteStampLabel(note.updatedAt)), pending ? '<span class="is-pending">Not sent yet</span>' : '']
         .filter(Boolean)
         .join(' · ');
       return `
         <button class="cs-note" type="button" data-note-open="${htmlEscape(note.id)}">
           <span class="cs-note-title">${htmlEscape(title)}</span>
-          ${preview ? `<span class="cs-note-preview">${htmlEscape(preview)}</span>` : ''}
+          ${body ? `<span class="cs-note-preview">${htmlEscape(body)}</span>` : ''}
           ${meta ? `<span class="cs-note-meta">${meta}</span>` : ''}
         </button>`;
     }
 
-    function noteEditorHtml(ui) {
+    function noteEditorHtml() {
       return `
         <div class="cs-note-editor">
           <input type="text" data-note-title maxlength="${NOTE_MAX_TITLE}" placeholder="Title" autocomplete="off" enterkeyhint="next" aria-label="Note title" />
-          <textarea data-note-text maxlength="${NOTE_MAX_TEXT}" rows="8" placeholder="Write the note…" aria-label="Note"></textarea>
+          <textarea data-note-text maxlength="${NOTE_MAX_TEXT}" rows="7" placeholder="Write the note…" aria-label="Note"></textarea>
           <div class="cs-note-status config-help" data-note-status role="status"></div>
-          <div class="button-row">
-            <button class="btn" type="button" data-note-save>Save</button>
-            <button class="btn secondary" type="button" data-note-cancel>Cancel</button>
-            ${ui.isNew ? '' : '<button class="btn danger" type="button" data-note-delete>Delete</button>'}
+          <div class="cs-note-actions">
+            <button class="is-on" type="button" data-note-save>Save</button>
+            <button type="button" data-note-cancel>Cancel</button>
+            ${noteUi.isNew ? '' : '<button class="is-danger" type="button" data-note-delete>Delete</button>'}
           </div>
         </div>`;
     }
 
-    function noteEditorFields(kind) {
-      const editor = notesRoot(kind)?.querySelector('.cs-note-editor');
+    function noteEditorFields() {
+      const editor = els.wxNotesRoot?.querySelector('.cs-note-editor');
       return {
         editor,
         title: editor?.querySelector('[data-note-title]') || null,
@@ -21673,53 +21716,50 @@ Cancel = choose whether to delete the whole series.`);
       };
     }
 
-    function readNoteEditor(kind) {
-      const fields = noteEditorFields(kind);
+    function readNoteEditor() {
+      const fields = noteEditorFields();
       return { title: cleanNoteTitle(fields.title?.value), text: cleanNoteText(fields.text?.value) };
     }
 
     // Has anything been typed since the note was opened?
-    function noteEditorDirty(kind) {
-      const ui = notesUi[kind];
-      if (!ui.editing || !noteEditorFields(kind).editor) return false;
-      const { title, text } = readNoteEditor(kind);
-      return title !== ui.baseTitle || text !== ui.baseText;
+    function noteEditorDirty() {
+      if (!noteUi.editing || !noteEditorFields().editor) return false;
+      const { title, text } = readNoteEditor();
+      return title !== noteUi.baseTitle || text !== noteUi.baseText;
     }
 
-    function setNoteEditorStatus(kind, message, isError = false) {
-      const ui = notesUi[kind];
-      ui.status = message;
-      ui.statusError = isError;
-      syncNoteEditor(kind);
+    function setNoteEditorStatus(message, isError = false) {
+      noteUi.status = message;
+      noteUi.statusError = isError;
+      syncNoteEditor();
     }
 
     // Keeps an open note in step with the other screens without touching
     // what somebody is typing: an edit made elsewhere is taken in only while
     // nothing has been typed here, and otherwise only mentioned.
-    function syncNoteEditor(kind) {
-      const ui = notesUi[kind];
-      const fields = noteEditorFields(kind);
+    function syncNoteEditor() {
+      const fields = noteEditorFields();
       if (!fields.editor) return;
-      const item = effectiveNotes().items[ui.id];
-      const dirty = noteEditorDirty(kind);
-      let message = ui.status;
-      let isError = ui.statusError;
-      if (!message && !ui.isNew) {
+      const item = effectiveNotes().items[noteUi.id];
+      const dirty = noteEditorDirty();
+      let message = noteUi.status;
+      let isError = noteUi.statusError;
+      if (!message && !noteUi.isNew) {
         if (!item) {
           message = 'Deleted on another screen. Save to keep it as a new note.';
           isError = true;
-        } else if (String(item.title || '') !== ui.baseTitle || String(item.text || '') !== ui.baseText) {
+        } else if (String(item.title || '') !== noteUi.baseTitle || String(item.text || '') !== noteUi.baseText) {
           if (dirty) {
             message = 'Changed on another screen meanwhile. Save keeps your version.';
             isError = true;
           } else {
-            ui.baseTitle = String(item.title || '');
-            ui.baseText = String(item.text || '');
-            fields.title.value = ui.baseTitle;
-            fields.text.value = ui.baseText;
+            noteUi.baseTitle = String(item.title || '');
+            noteUi.baseText = String(item.text || '');
+            fields.title.value = noteUi.baseTitle;
+            fields.text.value = noteUi.baseText;
             message = 'Updated from another screen.';
           }
-        } else if (pendingNoteIds().has(ui.id)) {
+        } else if (pendingNoteIds().has(noteUi.id)) {
           message = 'Saved here, still sending…';
         } else if (item.updatedAt) {
           message = `Last saved ${noteStampLabel(item.updatedAt)}`;
@@ -21729,42 +21769,37 @@ Cancel = choose whether to delete the whole series.`);
       fields.status.classList.toggle('is-error', Boolean(message) && isError);
       const cancel = fields.editor.querySelector('[data-note-cancel]');
       // Closing a note nobody changed loses nothing, so it says Close.
-      if (cancel) cancel.textContent = ui.isNew || noteEditorDirty(kind) ? 'Cancel' : 'Close';
+      if (cancel) cancel.textContent = noteUi.isNew || noteEditorDirty() ? 'Cancel' : 'Close';
     }
 
-    function renderNotes(kind) {
-      const ui = notesUi[kind];
-      const root = notesRoot(kind);
-      if (!ui || !root) return;
-      if (kind === 'admin') renderAdminNotesHead();
-      if (ui.editing) {
+    function renderNotes() {
+      const root = els.wxNotesRoot;
+      if (!root) return;
+      if (noteUi.editing) {
         // Built once when the note is opened, then only kept in step.
-        if (!noteEditorFields(kind).editor) {
-          root.innerHTML = noteEditorHtml(ui);
-          const fields = noteEditorFields(kind);
-          fields.title.value = ui.baseTitle;
-          fields.text.value = ui.baseText;
+        if (!noteEditorFields().editor) {
+          root.innerHTML = noteEditorHtml();
+          const fields = noteEditorFields();
+          fields.title.value = noteUi.baseTitle;
+          fields.text.value = noteUi.baseText;
         }
-        syncNoteEditor(kind);
+        syncNoteEditor();
         return;
       }
       const notes = sortedNotes();
       const pending = pendingNoteIds();
       root.innerHTML = `
-        <button class="btn cs-note-new" type="button" data-note-new>+ New note</button>
-        ${ui.notice ? `<div class="cs-note-status config-help is-error" role="status">${htmlEscape(ui.notice)}</div>` : ''}
-        ${notes.length
-          ? `<div class="cs-note-list">${notes.map(note => noteRowHtml(note, pending.has(note.id))).join('')}</div>`
-          : '<div class="cs-empty">No notes yet. A note made here shows on every screen and phone.</div>'}
-        <div class="config-help">Kept in the cloud with the calendar. Like the calendar it is not secret, so leave passwords and door codes out.</div>`;
+        <button class="cs-note-new" type="button" data-note-new>+ New note</button>
+        ${noteUi.notice ? `<div class="cs-note-status config-help is-error" role="status">${htmlEscape(noteUi.notice)}</div>` : ''}
+        ${notes.length ? `<div class="cs-note-list">${notes.map(note => noteRowHtml(note, pending.has(note.id))).join('')}</div>` : ''}
+        <div class="config-help">On every screen and phone; the wall shows a note icon by the to-do chip while there is one. Not secret, so leave passwords and door codes out.</div>`;
     }
 
-    function openNote(kind, id) {
-      const ui = notesUi[kind];
+    function openNote(id) {
       const item = id ? effectiveNotes().items[id] : null;
       if (id && !item) return;
-      clearTimeout(ui.deleteTimer);
-      Object.assign(ui, {
+      clearTimeout(noteUi.deleteTimer);
+      Object.assign(noteUi, {
         editing: true,
         id: id || newNoteId(),
         isNew: !id,
@@ -21775,139 +21810,171 @@ Cancel = choose whether to delete the whole series.`);
         deleteArmedUntil: 0,
         notice: ''
       });
-      const root = notesRoot(kind);
-      if (root) root.innerHTML = '';
-      renderNotes(kind);
-      if (kind === 'wall') setCalSettingsView('note');
+      if (els.wxNotesRoot) els.wxNotesRoot.innerHTML = '';
+      renderNotes();
       // Only a new note brings the keyboard up: one opened to be read should
       // not have the touch keyboard cover it.
-      if (!id) noteEditorFields(kind).title?.focus({ preventScroll: true });
+      if (!id) noteEditorFields().title?.focus({ preventScroll: true });
     }
 
-    function closeNote(kind) {
-      const ui = notesUi[kind];
-      clearTimeout(ui.deleteTimer);
-      Object.assign(ui, { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0 });
-      const root = notesRoot(kind);
-      if (root) root.innerHTML = '';
-      renderNotes(kind);
-      if (kind === 'wall' && els.calSettingsModal?.dataset.view === 'note') setCalSettingsView('main');
+    function closeNote() {
+      clearTimeout(noteUi.deleteTimer);
+      Object.assign(noteUi, { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0 });
+      if (els.wxNotesRoot) els.wxNotesRoot.innerHTML = '';
+      renderNotes();
     }
 
     function notePinMessage() {
       return adminMode ? 'Save the admin PIN on this phone first.' : 'Notes need the admin PIN on this screen.';
     }
 
-    function saveNote(kind) {
-      const ui = notesUi[kind];
-      const { title, text } = readNoteEditor(kind);
+    function saveNote() {
+      const { title, text } = readNoteEditor();
       if (!title && !text) {
-        setNoteEditorStatus(kind, 'Write something in the note first.', true);
+        setNoteEditorStatus('Write something in the note first.', true);
         return;
       }
-      const item = effectiveNotes().items[ui.id];
+      const item = effectiveNotes().items[noteUi.id];
       let change;
       if (item) {
         if (title === String(item.title || '') && text === String(item.text || '')) {
-          closeNote(kind);
+          closeNote();
           return;
         }
-        change = { action: 'set', id: ui.id, title, text };
+        change = { action: 'set', id: noteUi.id, title, text };
       } else {
         // A deleted note's id stays deleted on the server, so one brought
         // back after another screen deleted it is saved under a new one.
-        change = { action: 'add', id: ui.isNew ? ui.id : newNoteId(), title, text };
+        change = { action: 'add', id: noteUi.isNew ? noteUi.id : newNoteId(), title, text };
       }
       if (!queueNoteChange(change)) {
-        setNoteEditorStatus(kind, notePinMessage(), true);
+        setNoteEditorStatus(notePinMessage(), true);
         return;
       }
-      closeNote(kind);
+      closeNote();
     }
 
     // Delete asks twice: the first tap arms it for a few seconds.
-    function deleteNote(kind, button) {
-      const ui = notesUi[kind];
-      if (Date.now() > ui.deleteArmedUntil) {
-        ui.deleteArmedUntil = Date.now() + 4000;
-        button.textContent = 'Tap again to delete';
-        clearTimeout(ui.deleteTimer);
-        ui.deleteTimer = setTimeout(() => {
-          ui.deleteArmedUntil = 0;
-          if (button.isConnected) button.textContent = 'Delete';
+    function deleteNote(button) {
+      if (Date.now() > noteUi.deleteArmedUntil) {
+        noteUi.deleteArmedUntil = Date.now() + 4000;
+        button.textContent = 'Sure?';
+        button.classList.add('is-armed');
+        clearTimeout(noteUi.deleteTimer);
+        noteUi.deleteTimer = setTimeout(() => {
+          noteUi.deleteArmedUntil = 0;
+          if (!button.isConnected) return;
+          button.textContent = 'Delete';
+          button.classList.remove('is-armed');
         }, 4000);
         return;
       }
-      if (effectiveNotes().items[ui.id] && !queueNoteChange({ action: 'delete', id: ui.id })) {
-        setNoteEditorStatus(kind, notePinMessage(), true);
+      if (effectiveNotes().items[noteUi.id] && !queueNoteChange({ action: 'delete', id: noteUi.id })) {
+        setNoteEditorStatus(notePinMessage(), true);
         return;
       }
-      closeNote(kind);
+      closeNote();
     }
 
-    function bindNotes(kind) {
-      const root = notesRoot(kind);
+    function bindNotes() {
+      const root = els.wxNotesRoot;
       if (!root) return;
       root.addEventListener('click', event => {
-        if (event.target.closest('[data-note-new]')) return openNote(kind, '');
+        if (event.target.closest('[data-note-new]')) return openNote('');
         const open = event.target.closest('[data-note-open]')?.dataset.noteOpen;
-        if (open) return openNote(kind, open);
-        if (event.target.closest('[data-note-save]')) return saveNote(kind);
-        if (event.target.closest('[data-note-cancel]')) return closeNote(kind);
+        if (open) return openNote(open);
+        if (event.target.closest('[data-note-save]')) return saveNote();
+        if (event.target.closest('[data-note-cancel]')) return closeNote();
         const remove = event.target.closest('[data-note-delete]');
-        if (remove) return deleteNote(kind, remove);
+        if (remove) return deleteNote(remove);
       });
       root.addEventListener('input', () => {
-        const ui = notesUi[kind];
-        if (!ui.editing) return;
-        ui.status = '';
-        ui.statusError = false;
-        syncNoteEditor(kind);
+        if (!noteUi.editing) return;
+        noteUi.status = '';
+        noteUi.statusError = false;
+        syncNoteEditor();
       });
       root.addEventListener('keydown', event => {
         if (event.key !== 'Enter') return;
         // Ctrl+Enter saves; Enter in the title moves on to the note itself.
         if (event.ctrlKey || event.metaKey) {
           event.preventDefault();
-          saveNote(kind);
+          saveNote();
         } else if (event.target.matches?.('[data-note-title]')) {
           event.preventDefault();
-          noteEditorFields(kind).text?.focus();
+          noteEditorFields().text?.focus();
         }
       });
     }
 
-    function renderAdminNotesHead() {
-      const fold = document.getElementById('adminNotesFold');
-      if (!adminMode || !fold) return;
-      fold.classList.remove('hidden');
-      setFoldExpanded(fold, document.getElementById('adminNotesToggle'), NOTES_MENU_EXPANDED_KEY, state.notesMenuExpanded);
-      const count = document.getElementById('adminNotesCount');
-      const total = Object.keys(effectiveNotes().items).length;
-      if (count) count.textContent = total ? `${total} note${total === 1 ? '' : 's'}` : '';
+    // The Q panel's notes as it opens: a note left open with nothing typed in
+    // it goes back to the list; one with typing in it is still there,
+    // whatever closed the panel (the idle reset, say). Notes changed on a
+    // phone a moment ago are looked for at once.
+    function showNotesInQPanel() {
+      if (noteUi.editing && !noteEditorDirty()) closeNote();
+      else renderNotes();
+      pollSyncVersion('q-panel').catch?.(() => {});
     }
 
-    function bindAdminNotes() {
-      if (!adminMode) return;
-      const fold = document.getElementById('adminNotesFold');
-      const toggle = document.getElementById('adminNotesToggle');
-      toggle?.addEventListener('click', () => {
-        state.notesMenuExpanded = !state.notesMenuExpanded;
-        setFoldExpanded(fold, toggle, NOTES_MENU_EXPANDED_KEY, state.notesMenuExpanded);
+    // --- The note chip under the clock ------------------------------------
+    //
+    // Shown beside the to-do chip while there is a note; a tap shows them
+    // all, to read. They are written and changed in the Q panel only.
+    const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5v-9a2 2 0 0 0-2-2h-13a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9z"/><path d="M14.5 20.5v-4a2 2 0 0 1 2-2h4"/><path d="M7.5 8.5h9M7.5 12.5h5"/></svg>';
+
+    function noteChipHtml() {
+      const count = Object.keys(effectiveNotes().items).length;
+      if (!count) return '';
+      const label = count === 1 ? 'Read the note' : `Read the ${count} notes`;
+      return `<button class="clock-chip note-chip" type="button" data-note-chip aria-label="${label}" title="${label}">${NOTE_SVG}</button>`;
+    }
+
+    function renderNotesView() {
+      if (!els.notesViewList) return;
+      const notes = sortedNotes();
+      els.notesViewList.innerHTML = notes.length
+        ? notes.map(note => {
+          const { title, body } = noteHeading(note);
+          return `
+            <article class="notes-view-note">
+              <h3 class="notes-view-title">${htmlEscape(title)}</h3>
+              ${body ? `<div class="notes-view-text">${htmlEscape(body)}</div>` : ''}
+              <div class="cs-note-meta">${htmlEscape(noteStampLabel(note.updatedAt))}</div>
+            </article>`;
+        }).join('')
+        : '<div class="cs-empty">No notes right now.</div>';
+    }
+
+    function openNotesView() {
+      if (!els.notesViewOverlay) return;
+      renderNotesView();
+      els.notesViewOverlay.classList.remove('hidden');
+      els.notesViewOverlay.querySelector('.config-modal').scrollTop = 0;
+    }
+
+    function closeNotesView() {
+      els.notesViewOverlay?.classList.add('hidden');
+    }
+
+    function bindNotesView() {
+      if (adminMode || !els.notesViewOverlay) return;
+      els.notesViewCloseBtn.addEventListener('click', closeNotesView);
+      els.notesViewOverlay.addEventListener('click', event => {
+        if (event.target === els.notesViewOverlay) closeNotesView();
       });
-      bindNotes('admin');
-      renderNotes('admin');
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && isOverlayOpen(els.notesViewOverlay)) closeNotesView();
+      });
     }
 
     // ---------------------------------------------------------------------
-    // Calendar settings: the cog under YouTube in the pull-out panel. The
-    // event frame (Event borders) and the birthdays switch belong to this
-    // screen; the notes are the shared ones above.
+    // Calendar settings: the cog under YouTube in the pull-out panel. Both
+    // switches in it belong to this screen.
 
     const CAL_SETTINGS_VIEWS = {
-      main: ['Calendar settings', 'The frame and birthdays are for this screen. Notes are shared with every screen.'],
-      birthdays: ['Birthdays', 'Every task named as a birthday, soonest first.'],
-      note: ['Note', 'Shared with every screen and phone.']
+      main: ['Calendar settings', 'Both switches belong to this screen.'],
+      birthdays: ['Birthdays', 'Every task named as a birthday, soonest first.']
     };
 
     function setCalSettingsView(view) {
@@ -21916,7 +21983,7 @@ Cancel = choose whether to delete the whole series.`);
       const key = CAL_SETTINGS_VIEWS[view] ? view : 'main';
       modal.dataset.view = key;
       const [title, subtitle] = CAL_SETTINGS_VIEWS[key];
-      els.calSettingsTitle.textContent = key === 'note' && notesUi.wall.isNew ? 'New note' : title;
+      els.calSettingsTitle.textContent = title;
       els.calSettingsSubtitle.textContent = subtitle;
       if (key === 'birthdays') renderBirthdayList();
       modal.scrollTop = 0;
@@ -21971,20 +22038,11 @@ Cancel = choose whether to delete the whole series.`);
     function openCalSettings() {
       setEdgePanelOpen(false);
       closeVideoQr();
-      // A note left open with nothing typed in it goes back to the list; one
-      // with typing in it is still there, whatever closed the sheet (the idle
-      // reset, say).
-      if (notesUi.wall.editing && !noteEditorDirty('wall')) closeNote('wall');
-      notesUi.wall.notice = '';
-      setCalSettingsView(notesUi.wall.editing ? 'note' : 'main');
+      setCalSettingsView('main');
       applyDayRings();
       applyBirthdaySetting();
       renderCalSettingsBirthdays();
-      renderNotes('wall');
       els.calSettingsOverlay.classList.remove('hidden');
-      // Notes edited on a phone a moment ago: check now rather than at the
-      // next timed look.
-      pollSyncVersion('settings').catch?.(() => {});
     }
 
     function closeCalSettings() {
@@ -22007,7 +22065,6 @@ Cancel = choose whether to delete the whole series.`);
         if (els.calSettingsModal.dataset.view === 'birthdays') setCalSettingsView('main');
         else closeCalSettings();
       });
-      bindNotes('wall');
     }
 
     function renderAdminTodos() {
@@ -23026,11 +23083,11 @@ Cancel = choose whether to delete the whole series.`);
       bindEdgePanel();
       bindVideoOverlays();
       bindCalSettings();
+      bindNotesView();
       bindWeatherDebug();
       bindQPanelHolds();
       bindTodoPanel();
       bindAdminTodos();
-      bindAdminNotes();
       bindAdminStock();
       bindPhoneApp();
       applyWorkModeChrome();
