@@ -845,8 +845,13 @@ task without one is family.
 - The **weekly Sunday email** and the **end-of-day new tasks** email are the
   family's digests and leave work tasks out. A work task's own email reminder,
   which somebody switched on for it, is still sent.
-- Work mode is *hidden*, not secret: `/api/events` is public to read (the car
-  lockscreen's calendar widget reads it), and it carries every task.
+- **Widgets get the family only.** `/api/events` is public to read, and other
+  sites show what it hands out: the car lockscreen and the Mac desktop widget.
+  A plain read is the family's view, with no work tasks and no work-only to-dos
+  (*both* to-dos stay). HomeDash's own pages read `/api/events?scope=all` and
+  filter by each screen's mode, so a widget never needs changing for this.
+- Work mode is still *hidden*, not secret: anybody who adds `?scope=all` gets
+  every task.
 - A wall page that was open before this deploy shows work tasks as family ones
   until it reloads; it reloads by itself when it notices the new deploy.
 
@@ -964,8 +969,8 @@ panel, where notes are written, stays hidden.
   page reload loses it (the wall reloads itself after a deploy once it is idle),
   so save before walking away.
 - **Not secret.** `/api/events` is public to read (the car lockscreen's widget
-  reads it), and it carries the notes like it carries the tasks and the to-do
-  list. Keep passwords and door codes out of them; the Q panel says so too.
+  reads it), and it carries the notes like it carries the family's tasks and
+  to-do list. Keep passwords and door codes out of them; the Q panel says so too.
 
 ## The phone app on the wall
 

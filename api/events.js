@@ -47,7 +47,7 @@ const VERSION_CACHE_MAX_AGE_S = 30 * 24 * 60 * 60;
 const VERSION_MARKER_RECHECK_MS = 60 * 60 * 1000;
 // Reported on every GET so the live server build can be read straight from
 // /api/events, rather than inferred from whether a save worked.
-const API_BUILD = '2026-11-27-a';
+const API_BUILD = '2026-11-30-a';
 // Which deployment answered. A wall display runs the same page for days; this
 // is how it notices a deploy and reloads itself.
 const DEPLOYMENT_ID = String(process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || '').trim();
@@ -826,11 +826,29 @@ function syncFields(document) {
   };
 }
 
+// The family's view of the store: what a plain read of /api/events hands out.
+// Other sites read it (the car lockscreen, the Mac desktop widget) and show
+// whatever comes back, so work tasks and work-only to-dos are left out here.
+// HomeDash's own pages ask for everything with ?scope=all and filter by each
+// screen's mode themselves.
+function familyView(fields, events) {
+  const items = {};
+  for (const [id, item] of Object.entries(fields.todos.items)) {
+    if (item.scope !== 'work') items[id] = item;
+  }
+  return {
+    ...fields,
+    todos: { ...fields.todos, items },
+    events: (Array.isArray(events) ? events : []).filter(event => cleanEventScope(event?.scope) !== 'work')
+  };
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
       const url = new URL(req.url, `https://${req.headers.host}`);
       const fresh = url.searchParams.get('fresh') === '1';
+      const everything = url.searchParams.get('scope') === 'all';
       // The task list is public to read, so other sites (the car lockscreen's
       // calendar widget) may read it too. Writes still need the admin PIN.
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -846,7 +864,10 @@ export default async function handler(req, res) {
       if (fresh && document.fresh && url.searchParams.get('ensureVersion') === '1') await ensureVersionMarker(document);
       // `fresh: false` tells the screen this is the CDN's older copy: it keeps
       // what it has and asks again shortly, instead of treating it as current.
-      send(res, 200, { ...syncFields(document), events: document.events, fresh: document.fresh });
+      const body = everything
+        ? { ...syncFields(document), events: document.events }
+        : familyView(syncFields(document), document.events);
+      send(res, 200, { ...body, fresh: document.fresh });
       return;
     }
 

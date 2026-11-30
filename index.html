@@ -10384,7 +10384,10 @@
       state.eventFetchActive = true;
       state.lastEventFetchAt = now;
       try {
-        const query = new URLSearchParams();
+        // A plain read is the family's view (what the car lockscreen and the
+        // Mac widget get). This page filters by its own mode, so it asks for
+        // every task.
+        const query = new URLSearchParams({ scope: 'all' });
         if (options.force) {
           query.set('fresh', '1');
           query.set('t', String(Date.now()));
