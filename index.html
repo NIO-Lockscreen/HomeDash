@@ -5500,6 +5500,30 @@
       box-shadow: 0 12px 26px rgba(70,58,44,.06);
     }
 
+    /* "More settings" on a phone: one quiet row over the to-do list, the
+       stock pictures and the reminder menu (see #adminMore). */
+    .admin-more-toggle { display: none; }
+    .phone-admin .admin-more-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .phone-admin .admin-more:not(.is-open) .admin-more-body { display: none; }
+    .phone-admin .admin-more.is-open .admin-more-toggle { background: rgba(255,255,255,0.5); }
+    .phone-admin .admin-more.is-open .admin-more-toggle .reminder-menu-chevron { transform: rotate(180deg); }
+
     .admin-fold.is-collapsed { gap: 0; padding-bottom: 12px; }
     .admin-fold.is-collapsed .admin-fold-body { display: none; }
     .admin-fold:not(.is-collapsed) .reminder-menu-chevron { transform: rotate(180deg); }
@@ -6290,6 +6314,19 @@
           </label>
         </div>
       </div>
+      <!-- On a phone the to-do list, the stock pictures and the reminder menu
+           sit behind one "More settings" row, closed on every load, so the
+           tasks come straight after the new-task button. On a computer the
+           row is not drawn and they show as before. -->
+      <section id="adminMore" class="admin-more" aria-label="More settings">
+      <button id="adminMoreToggle" class="admin-more-toggle" type="button" aria-expanded="false" aria-controls="adminMoreBody">
+        <span class="reminder-menu-toggle-text">
+          <span class="phone-reminder-menu-title">More settings</span>
+          <span class="reminder-menu-toggle-subtitle">To-do list, stock pictures and reminder emails.</span>
+        </span>
+        <span class="reminder-menu-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div id="adminMoreBody" class="admin-more-body">
       <section id="adminTodoFold" class="admin-fold is-collapsed hidden" aria-label="To-do list">
         <button id="adminTodoToggle" class="reminder-menu-toggle" type="button" aria-expanded="false" aria-controls="adminTodoBody">
           <span class="reminder-menu-toggle-text">
@@ -6358,6 +6395,8 @@
           <div id="reminderMenuStatus" class="reminder-menu-status"></div>
         </div>
       </div>
+      </div>
+      </section>
       <div id="adminEvents" class="admin-events"></div>
     </section>
 
@@ -23023,6 +23062,20 @@ Cancel = choose whether to delete the whole series.`);
       }
     }
 
+    // The phone's "More settings" row. Closed on every load, on purpose: the
+    // folds inside still remember whether they were open.
+    function bindAdminMore() {
+      const more = document.getElementById('adminMore');
+      const toggle = document.getElementById('adminMoreToggle');
+      if (!adminMode || !more || !toggle) return;
+      toggle.addEventListener('click', () => {
+        const open = !more.classList.contains('is-open');
+        more.classList.toggle('is-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.title = open ? 'Hide more settings' : 'Show more settings';
+      });
+    }
+
     function bindAdminTodos() {
       if (!adminMode) return;
       const fold = document.getElementById('adminTodoFold');
@@ -24092,6 +24145,7 @@ Cancel = choose whether to delete the whole series.`);
       bindWeatherTicker();
       bindQPanelHolds();
       bindTodoPanel();
+      bindAdminMore();
       bindAdminTodos();
       bindAdminStock();
       bindPhoneApp();

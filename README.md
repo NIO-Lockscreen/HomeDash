@@ -35,6 +35,16 @@ Phone admin mode:
 https://your-project.vercel.app/?admin=1
 ```
 
+### More settings on the phone
+
+On a phone the calendar comes straight after **Create a new task/event**. The
+**To-do list**, **Stock pictures** and the **Reminder menu** (the weekly and
+end-of-day emails) sit behind one **More settings** row under it: tap it to
+show them, tap again to hide them. It starts closed every time the page opens;
+inside, each of the three still folds open or shut as before and remembers it.
+The desktop admin page has no such row and shows the to-do list and stock
+pictures as before.
+
 ## Offline / busy-server safety
 
 When you create, edit, complete, or delete a task from the phone, the app first stores the change on the phone in a pending queue. It then sends the change to Vercel. If Vercel is busy or the network fails, the task stays in the local queue and the app retries by itself after 15 seconds, then 30 seconds, 1, 2 and 5 minutes, and whenever the phone comes back online, the screen is tapped or the task list is refreshed. The automatic retries stop after that, because each attempt costs Blob reads; a save that is still stuck waits for the next refresh, tap or reconnect.
@@ -264,8 +274,8 @@ word made before there were two libraries, are family words.
 
 ### Managing the words
 
-On the phone (or the desktop admin page), open **Stock pictures** under the
-calendar. Every word is a tile showing its first photo; a word with several
+On the phone, open **More settings** and then **Stock pictures** (on the
+desktop admin page it is under the calendar). Every word is a tile showing its first photo; a word with several
 photos looks like a small stack of prints, and a word with no photo yet is
 striped. Tap a tile to open it, or **+ New word**:
 
@@ -910,9 +920,9 @@ family mode shows family and both; a screen in work mode shows work and both
 
 ### On the phone
 
-**To-do list** under the calendar: add, tick, tap an item's text to edit it,
-change its list, or delete it. The done ones fold away under *Done (n)* with
-**Clear all done**.
+**To-do list** under *More settings* (see *More settings on the phone*): add,
+tick, tap an item's text to edit it, change its list, or delete it. The done
+ones fold away under *Done (n)* with **Clear all done**.
 
 ### Where it is stored
 
