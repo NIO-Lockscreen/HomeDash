@@ -751,6 +751,8 @@ It is there only when all of these hold:
   it comes and goes by itself.
 - **One of Sofia's days**: the blue days of the month view, hand edits included,
   both handover days counted.
+- **The screen is in family mode.** A screen in work mode (see *Work mode*)
+  never shows it and does not read the forecast for it.
 - **The day is not a normal one.** The weather she is out in, 07:00 to 16:00,
   has to call for something. A dry day in the usual range shows nothing at all.
 
@@ -810,8 +812,22 @@ switching the desk's laptop to work does not change the wall or anybody's phone.
   and the notes (see *Notes*).
 
 The panel's **Mode · this screen** section has **Family** / **Work**, and below
-them **Family calendar: hidden / shown**. The choice survives reloads and the
-five-minute idle reset.
+them **Family calendar: hidden / shown**.
+
+- **W** on a keyboard (wall or admin page) steps round the three modes without
+  opening the panel: **Family → Work → Both** (work with the family calendar
+  shown) → Family. Like Q, it does nothing while typing in a field or while the
+  phone is up on the wall.
+
+The choice survives reloads and the five-minute idle reset. It is saved twice,
+in `localStorage` and in a `homedash_mode` cookie (`work`, `family`, with
+`+family` when the family calendar is shown; 400 days, renewed on every
+switch), and the cookie is read first: a `localStorage` write can fail without
+a word, for one when the storage is full. A small script at the top of
+`<body>` reads it before anything is drawn, so a screen in work mode starts in
+work mode instead of flashing the family frame while the page loads. A browser
+that wipes site data on every start (a kiosk or private window) still starts
+in family mode; nothing in the page can survive that.
 
 ### What changes
 
@@ -919,16 +935,17 @@ birthday*, *B-day*, or a 🎂 anywhere in it. Only the title counts and only who
 words, so errands such as *Kjøpe bursdagsgave* or *Bursdagskort til Ola* are not
 birthdays. The rule is `BIRTHDAY_TITLE` in `index.html`.
 
-- **All birthdays** lists every one, soonest first, by month, with the weekday
-  and how many days are left; today's is marked with a 🎂. A birthday comes
-  round every year even when its task does not repeat, so a one-off *Bursdag
-  mormor* from last May is listed for next May, marked *not yearly in the
-  calendar* (set the task to repeat yearly to see it in the calendar too). The
-  same name on the same date is listed once. Like every view, the list follows
-  the screen's mode: work birthdays only show in work mode.
+- **All birthdays** lists every birthday task that **repeats yearly**, soonest
+  first, by month, with the weekday and how many days are left; today's is
+  marked with a 🎂. A birthday task that is not set to repeat yearly is left
+  out, as it is a one-off in the calendar too: set it to repeat yearly to have
+  it listed. The list follows the calendar: nothing before the task's first
+  date, and a year taken out of the task is skipped. The same name on the same
+  date is listed once. Like every view, the list follows the screen's mode:
+  work birthdays only show in work mode.
 - **Show birthdays** (on until it is turned off) takes birthday tasks out of
   every view on that screen: Upcoming, the big task photo, the day selector,
-  the week dots and the month view. The list still has them all. It is filtered
+  the week dots and the month view. The list still has the yearly ones. It is filtered
   in `expandEventsInRange`, where work mode filters, so no view can miss it. The
   phone's admin list always shows them, so they can still be edited.
 
@@ -1362,8 +1379,8 @@ uploaded and how many are in the album, as the update itself counted them. The
 PIN is the admin PIN the screen already has; without one, the
 first TV button asks for it.
 
-**Sofia's weather ticker** says what the ticker does today and why: not
-Sofia's day, a normal day, or which alerts it has and until when. **Today**,
+**Sofia's weather ticker** says what the ticker does today and why: work mode,
+not Sofia's day, a normal day, or which alerts it has and until when. **Today**,
 **Cold**, **Rain** and **Snow** close the panel and run the ticker for a minute
 (a tap ends it sooner), whatever the time or the day: *Today* on today's real
 forecast (or *A normal day* when there is nothing to say), the others on a

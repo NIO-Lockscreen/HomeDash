@@ -6158,6 +6158,30 @@
   </style>
 </head>
 <body>
+  <script>
+    // This screen's saved mode, read before anything is drawn, so a screen
+    // left in work mode starts in work mode instead of flashing the family
+    // frame while the rest of the page loads. loadWorkMode() reads it through
+    // this same function. The cookie is a second copy of the localStorage
+    // value (see saveWorkMode): a localStorage write can fail without a word
+    // (storage full, for one), and the screen would come back in family mode.
+    function readSavedWorkMode() {
+      try {
+        var cookie = /(?:^|;\s*)homedash_mode=(work|family)(\+family)?(?:;|$)/.exec(document.cookie);
+        if (cookie) return { on: cookie[1] === 'work', showFamily: Boolean(cookie[2]) };
+      } catch (e) {}
+      try {
+        var saved = JSON.parse(localStorage.getItem('homeOrganizerWorkMode') || 'null');
+        return { on: Boolean(saved && saved.on === true), showFamily: Boolean(saved && saved.showFamily === true) };
+      } catch (e) {
+        return { on: false, showFamily: false };
+      }
+    }
+    if (readSavedWorkMode().on) {
+      document.documentElement.classList.add('work-mode');
+      document.body.classList.add('work-mode');
+    }
+  </script>
   <main id="displayView" class="kiosk-shell" aria-live="polite">
     <canvas id="weatherSpill" class="weather-spill" aria-hidden="true"></canvas>
     <section class="left-stack">
@@ -6821,7 +6845,6 @@
       <div class="config-head">
         <div>
           <h2 id="notesViewTitle" class="config-title">Notes</h2>
-          <div class="config-subtitle">Written and changed in the Q panel.</div>
         </div>
         <button id="notesViewCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
       </div>
@@ -6940,8 +6963,10 @@
     // burst of taps on the wall costs one write rather than one each.
     const TODO_FLUSH_DELAY_MS = 2500;
     const TODO_BATCH_MAX_CHANGES = 60;
-    // Work mode belongs to this screen only: { on, showFamily }.
+    // Work mode belongs to this screen only: { on, showFamily }. Both names
+    // are also spelled out in readSavedWorkMode() at the top of <body>.
     const WORK_MODE_KEY = 'homeOrganizerWorkMode';
+    const WORK_MODE_COOKIE = 'homedash_mode';
     // Set the first time work mode is switched on here. Until then the task
     // editor does not offer the Family / Work choice at all.
     const WORK_MODE_UNLOCKED_KEY = 'homeOrganizerWorkModeUnlocked';
@@ -9167,7 +9192,7 @@
     // The Show birthdays switch in the calendar settings belongs to this screen
     // and is on until it is turned off. Off, birthday tasks are left out of
     // every view on this screen (Upcoming, the big photo, the day selector, the
-    // month view); the birthday list still has them all. The phone's admin list
+    // month view); the birthday list still has the yearly ones. The phone's admin list
     // always shows them, so they can still be edited there.
     const SHOW_BIRTHDAYS_KEY = 'homedash.showBirthdays';
     const birthdays = { show: true };
@@ -9206,7 +9231,7 @@
       if (els.csBirthdaysHelp) {
         els.csBirthdaysHelp.textContent = birthdays.show
           ? 'Birthday tasks show in this screen\'s calendar.'
-          : 'Hidden from this screen\'s calendar. They are all still in the list below.';
+          : 'Hidden from this screen\'s calendar. The yearly ones are still in the list below.';
       }
     }
 
@@ -9222,43 +9247,45 @@
       if (els.monthOverlay && !els.monthOverlay.classList.contains('hidden')) renderMonthView();
     }
 
-    // The next time a birthday comes round, from today on. It comes round
-    // every year whether or not the task repeats, so a one-off "Bursdag
-    // mormor" last May is listed for next May. 29 February only comes round
-    // in leap years, as in the calendar, and a year taken out of a yearly task
-    // is skipped.
+    function isYearlyEvent(event) {
+      return (event.repeat || 'none') === 'yearly';
+    }
+
+    // The next time a yearly birthday comes round, from today on, as in the
+    // calendar: not before the task's first date, 29 February only in leap
+    // years, and a year taken out of the task is skipped.
     function nextBirthdayDate(event, start, today) {
-      const yearly = (event.repeat || 'none') === 'yearly';
+      const first = new Date(start.getFullYear(), start.getMonth(), start.getDate());
       for (let year = today.getFullYear(); year <= today.getFullYear() + 8; year += 1) {
         const date = new Date(year, start.getMonth(), start.getDate());
-        if (date.getMonth() !== start.getMonth() || date < today) continue;
-        if (yearly && isOccurrenceExcluded(event, date)) continue;
+        if (date.getMonth() !== start.getMonth() || date < today || date < first) continue;
+        if (isOccurrenceExcluded(event, date)) continue;
         return date;
       }
       return null;
     }
 
-    // Every birthday this screen's mode shows (work birthdays only in work
-    // mode), once per name and date, soonest first.
+    // Every yearly birthday this screen's mode shows (work birthdays only in
+    // work mode), once per name and date, soonest first. A birthday task that
+    // does not repeat yearly is left out: it is a one-off in the calendar, so
+    // it is not in the overview either.
     function birthdayList(now = new Date()) {
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const byKey = new Map();
-      state.events.filter(eventScopeVisible).filter(isBirthdayEvent).forEach(event => {
+      state.events.filter(eventScopeVisible).filter(isBirthdayEvent).filter(isYearlyEvent).forEach(event => {
         const start = parseEventDate(event.start);
         if (!start) return;
         const next = nextBirthdayDate(event, start, today);
         if (!next) return;
         const title = String(event.title || '').replace(/\s+/g, ' ').trim();
         const key = `${title.toLocaleLowerCase()}|${start.getMonth()}-${start.getDate()}`;
-        const entry = {
+        if (byKey.has(key)) return;
+        byKey.set(key, {
           id: String(event.id || ''),
           title,
           next,
-          days: Math.round((next - today) / 86400000),
-          yearly: (event.repeat || 'none') === 'yearly'
-        };
-        const known = byKey.get(key);
-        if (!known || (entry.yearly && !known.yearly)) byKey.set(key, entry);
+          days: Math.round((next - today) / 86400000)
+        });
       });
       return [...byKey.values()].sort((a, b) => a.next - b.next || a.title.localeCompare(b.title));
     }
@@ -15480,11 +15507,13 @@
           closeWeatherDebug();
           return;
         }
-        if (event.key !== 'q' && event.key !== 'Q') return;
+        const key = event.key === 'Q' || event.key === 'W' ? event.key.toLowerCase() : event.key;
+        if (key !== 'q' && key !== 'w') return;
         if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
         if (phoneApp.open) return;
         if (event.target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-        if (weatherDebug.open) closeWeatherDebug();
+        if (key === 'w') cycleWorkMode();
+        else if (weatherDebug.open) closeWeatherDebug();
         else openWeatherDebug();
       });
       els.wxDebugClose.addEventListener('click', () => closeWeatherDebug());
@@ -16138,7 +16167,9 @@
       const now = new Date();
       const hour = now.getHours() + now.getMinutes() / 60;
       const morning = hour >= WX_TICKER_LOAD_FROM && hour < WX_TICKER_SHOW.to;
-      const sofiaDay = morning && Boolean(daughterPeriodForDate(now));
+      // Her clothes are the family's business: a screen in work mode shows
+      // no ticker and does not read the forecast for it.
+      const sofiaDay = morning && !workMode.on && Boolean(daughterPeriodForDate(now));
       if (sofiaDay) loadTickerWeather()?.then(() => renderWeatherTicker());
       const show = sofiaDay
         && hour >= WX_TICKER_SHOW.from
@@ -16156,6 +16187,10 @@
       if (!status) return;
       const now = new Date();
       const hour = now.getHours() + now.getMinutes() / 60;
+      if (workMode.on) {
+        status.textContent = 'Work mode: no ticker on this screen. The test buttons still run it.';
+        return;
+      }
       if (!daughterPeriodForDate(now)) {
         status.textContent = 'Not Sofia\'s day today, so no ticker.';
         return;
@@ -16181,6 +16216,7 @@
 
     function refreshTickerStatus() {
       renderTickerStatus();
+      if (workMode.on) return;
       loadTickerWeather()?.then(() => {
         renderTickerStatus();
         renderWeatherTicker();
@@ -21538,19 +21574,21 @@ Cancel = choose whether to delete the whole series.`);
     const CHECKLIST_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12.2 2.7 2.7L16.2 9"/></svg>';
     const TICK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2L18.5 7.8"/></svg>';
 
+    // See readSavedWorkMode() at the top of <body>.
     function loadWorkMode() {
-      try {
-        const parsed = JSON.parse(localStorage.getItem(WORK_MODE_KEY) || 'null');
-        workMode.on = parsed?.on === true;
-        workMode.showFamily = parsed?.showFamily === true;
-      } catch {
-        workMode.on = false;
-        workMode.showFamily = false;
-      }
+      const saved = readSavedWorkMode();
+      workMode.on = saved.on;
+      workMode.showFamily = saved.showFamily;
     }
 
+    // Saved twice: in localStorage, and in a cookie that is read first. The
+    // cookie holds "work" or "family", with "+family" when the family calendar
+    // is shown, and lasts 400 days (the longest a browser keeps one), renewed
+    // on every switch.
     function saveWorkMode() {
       try { localStorage.setItem(WORK_MODE_KEY, JSON.stringify(workMode)); } catch {}
+      const value = `${workMode.on ? 'work' : 'family'}${workMode.showFamily ? '+family' : ''}`;
+      try { document.cookie = `${WORK_MODE_COOKIE}=${value}; max-age=${400 * 24 * 60 * 60}; path=/; SameSite=Lax`; } catch {}
     }
 
     function workModeUnlocked() {
@@ -21588,13 +21626,22 @@ Cancel = choose whether to delete the whole series.`);
       return workMode.on ? 'work' : 'family';
     }
 
-    function setWorkMode(on) {
+    function setWorkMode(on, showFamily = workMode.showFamily) {
       workMode.on = Boolean(on);
+      workMode.showFamily = Boolean(showFamily);
       if (workMode.on) {
         try { localStorage.setItem(WORK_MODE_UNLOCKED_KEY, '1'); } catch {}
       }
       saveWorkMode();
       applyWorkModeChrome();
+    }
+
+    // W on a keyboard steps this screen round its three modes: Family, Work,
+    // Work with the family calendar shown (Both), and back to Family.
+    function cycleWorkMode() {
+      if (!workMode.on) setWorkMode(true, false);
+      else if (!workMode.showFamily) setWorkShowFamily(true);
+      else setWorkMode(false);
     }
 
     function setWorkShowFamily(show) {
@@ -21621,6 +21668,8 @@ Cancel = choose whether to delete the whole series.`);
       state.todoAddOpen = false;
       renderWorkModeControls();
       renderScopeField();
+      // The mode is switched in the Q panel, so its ticker line follows.
+      if (!adminMode && els.wxDebug && !els.wxDebug.classList.contains('hidden')) refreshTickerStatus();
       if (adminMode) {
         renderAdminEvents();
         renderAdminTodos();
@@ -21659,6 +21708,7 @@ Cancel = choose whether to delete the whole series.`);
             ? 'New tasks and to-dos made on this phone are work. Only screens in work mode show them.'
             : 'New tasks and to-dos made on this screen are work. Tap the Work pill under the clock to show the family calendar too.'
           : 'This screen shows the family calendar. Work tasks only show on a screen in work mode.';
+        note.textContent += ' W on a keyboard steps Family → Work → Both.';
       }
     }
 
@@ -22677,7 +22727,7 @@ Cancel = choose whether to delete the whole series.`);
 
     const CAL_SETTINGS_VIEWS = {
       main: ['Calendar settings', 'Both switches belong to this screen.'],
-      birthdays: ['Birthdays', 'Every task named as a birthday, soonest first.']
+      birthdays: ['Birthdays', 'Every yearly birthday, soonest first.']
     };
 
     function setCalSettingsView(view) {
@@ -22695,7 +22745,7 @@ Cancel = choose whether to delete the whole series.`);
     function renderBirthdayList(list = birthdayList()) {
       if (!els.csBirthdayList) return;
       if (!list.length) {
-        els.csBirthdayList.innerHTML = '<div class="cs-empty">No birthdays yet. A task whose name says it is a birthday, like “Bursdag mormor”, “Sofias bursdag” or “Ola fyller 40”, is listed here by itself. Set it to repeat yearly to see it in the calendar every year.</div>';
+        els.csBirthdayList.innerHTML = '<div class="cs-empty">No birthdays yet. A task whose name says it is a birthday, like “Bursdag mormor”, “Sofias bursdag” or “Ola fyller 40”, and that repeats yearly, is listed here by itself.</div>';
         return;
       }
       const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -22708,9 +22758,7 @@ Cancel = choose whether to delete the whole series.`);
           parts.push(`<div class="cs-bday-month">${htmlEscape(month)}</div>`);
           lastMonth = month;
         }
-        // A one-off task is only in the calendar the once; the list still
-        // counts it every year.
-        const sub = [dayFormat.format(entry.next), entry.yearly ? '' : 'not yearly in the calendar'].filter(Boolean).join(' · ');
+        const sub = dayFormat.format(entry.next);
         parts.push(`
           <div class="cs-bday${entry.days === 0 ? ' is-today' : ''}">
             <span class="cs-bday-date" aria-hidden="true">${entry.days === 0 ? '🎂' : entry.next.getDate()}</span>
