@@ -865,6 +865,10 @@
       z-index: 3;
     }
 
+    /* Sideways swipes turn the Upcoming page (see bindUpcomingSwipe), so
+       the browser keeps only up and down. */
+    .upcoming-card.is-swipeable { touch-action: pan-y; }
+
     .weather-card > canvas.weather-fx {
       position: absolute;
       inset: 0;
@@ -4619,6 +4623,7 @@
 
     .cs-note-meta { color: var(--muted); font-size: 11.5px; font-weight: 800; }
     .cs-note-meta .is-pending { color: #9c4a29; }
+    .cs-note-meta .work-chip { margin: 0 6px 0 0; }
     .cs-note-new { touch-action: manipulation; }
 
     .cs-note-editor { display: grid; gap: 8px; }
@@ -10723,6 +10728,116 @@
         <button class="upcoming-arrow" type="button" data-upcoming-page="next" ${page >= maxPage ? 'disabled' : ''} aria-label="Next upcoming tasks">›</button>
         ${loadHiddenButton}
       `;
+    }
+
+    // --- Swiping the Upcoming box ---------------------------------------------
+    //
+    // On a touch screen a sideways swipe anywhere on the Upcoming box turns
+    // its page, as the ‹ › arrows do: left for the next tasks, right for the
+    // ones before. The cards follow the finger and give at either end, and
+    // the tap that ends a swipe does not open a task. Up and down is left to
+    // the page, and a mouse has the arrows.
+    const UPCOMING_SWIPE_START = 12;   // px sideways before it is a swipe
+    const UPCOMING_SWIPE_TURN = 60;    // px a release needs to turn the page
+    const upcomingSwipe = { drag: null, swallowClickUntil: 0, settleTimer: 0 };
+
+    function setUpcomingSlide(x, ms = 0) {
+      const grid = els.upcomingGrid;
+      if (!grid) return;
+      clearTimeout(upcomingSwipe.settleTimer);
+      grid.style.transition = ms ? `transform ${ms}ms cubic-bezier(.2,.8,.2,1)` : 'none';
+      grid.style.transform = x ? `translate3d(${x}px, 0, 0)` : '';
+      if (ms) {
+        upcomingSwipe.settleTimer = setTimeout(() => {
+          grid.style.transition = '';
+          if (!x) grid.style.transform = '';
+        }, ms + 40);
+      } else if (!x) {
+        grid.style.transition = '';
+      }
+    }
+
+    function startUpcomingSwipe(event) {
+      if (event.pointerType === 'mouse' || !event.isPrimary || upcomingSwipe.drag) return;
+      const { upcomingPage, maxUpcomingPage } = getDisplayEvents();
+      if (!maxUpcomingPage) return;
+      upcomingSwipe.drag = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        dx: 0,
+        swiping: false,
+        page: upcomingPage,
+        maxPage: maxUpcomingPage,
+        width: els.upcomingGrid?.offsetWidth || 600
+      };
+    }
+
+    function moveUpcomingSwipe(event) {
+      const drag = upcomingSwipe.drag;
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.swiping) {
+        if (Math.abs(dy) > UPCOMING_SWIPE_START && Math.abs(dy) >= Math.abs(dx)) {
+          upcomingSwipe.drag = null;
+          return;
+        }
+        if (Math.abs(dx) < UPCOMING_SWIPE_START || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        drag.swiping = true;
+        try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
+      }
+      drag.dx = dx;
+      // Nothing that way: the cards only give a little.
+      const atEnd = (dx > 0 && drag.page <= 0) || (dx < 0 && drag.page >= drag.maxPage);
+      if (!wxReducedMotion.matches) setUpcomingSlide(atEnd ? dx * 0.22 : dx);
+    }
+
+    function endUpcomingSwipe(event) {
+      const drag = upcomingSwipe.drag;
+      if (!drag || event.pointerId !== drag.id) return;
+      upcomingSwipe.drag = null;
+      if (!drag.swiping) return;
+      upcomingSwipe.swallowClickUntil = Date.now() + 450;
+      const step = drag.dx < 0 ? 1 : -1;
+      const next = drag.page + step;
+      const far = Math.abs(drag.dx) >= Math.min(UPCOMING_SWIPE_TURN, drag.width * 0.15);
+      if (event.type !== 'pointerup' || !far || next < 0 || next > drag.maxPage) {
+        setUpcomingSlide(0, wxReducedMotion.matches ? 0 : 240);
+        return;
+      }
+      state.upcomingPage = next;
+      noteInteraction();
+      renderDisplay();
+      if (wxReducedMotion.matches) {
+        setUpcomingSlide(0);
+        return;
+      }
+      // The new page comes in from the side the finger came from.
+      setUpcomingSlide(step * Math.min(drag.width * 0.35, 220));
+      void els.upcomingGrid.offsetWidth;
+      setUpcomingSlide(0, 280);
+    }
+
+    function bindUpcomingSwipe() {
+      const box = els.upcomingGrid?.closest('.upcoming-card');
+      if (adminMode || !box) return;
+      box.classList.add('is-swipeable');
+      box.addEventListener('pointerdown', startUpcomingSwipe);
+      box.addEventListener('pointermove', moveUpcomingSwipe);
+      box.addEventListener('pointerup', endUpcomingSwipe);
+      box.addEventListener('pointercancel', endUpcomingSwipe);
+      // Only the box's own capture: taking it over makes the card under the
+      // finger lose its capture too, and that event bubbles up here.
+      box.addEventListener('lostpointercapture', event => {
+        if (event.target === box && upcomingSwipe.drag?.swiping) endUpcomingSwipe({ type: 'pointercancel', pointerId: event.pointerId });
+      });
+      // The tap at the end of a swipe is not a tap on a card or an arrow.
+      box.addEventListener('click', event => {
+        if (Date.now() > upcomingSwipe.swallowClickUntil) return;
+        event.stopPropagation();
+        event.preventDefault();
+      }, true);
     }
 
     function renderDisplay() {
@@ -21670,6 +21785,9 @@ Cancel = choose whether to delete the whole series.`);
       renderScopeField();
       // The mode is switched in the Q panel, so its ticker line follows.
       if (!adminMode && els.wxDebug && !els.wxDebug.classList.contains('hidden')) refreshTickerStatus();
+      // The notes, the to-do list and the chips under the clock follow the
+      // mode too (a no-op when nothing they show has changed).
+      refreshSharedListsView();
       if (adminMode) {
         renderAdminEvents();
         renderAdminTodos();
@@ -22332,7 +22450,7 @@ Cancel = choose whether to delete the whole series.`);
         const title = cleanNoteTitle(change.title);
         const text = cleanNoteText(change.text);
         if (!title && !text) return;
-        notes.items[id] = { title, text, createdAt: nowIso, updatedAt: nowIso };
+        notes.items[id] = { title, text, scope: noteScope(change), createdAt: nowIso, updatedAt: nowIso };
       } else if (action === 'set') {
         const item = notes.items[id];
         if (!item) return;
@@ -22345,6 +22463,20 @@ Cancel = choose whether to delete the whole series.`);
         delete notes.items[id];
         notes.deleted[id] = nowIso;
       }
+    }
+
+    // A note is family or work, never both (see api/_notes.js): made on a
+    // screen in work mode it is work, otherwise family. One saved before notes
+    // had a scope has none, and is family.
+    function noteScope(note) {
+      return String(note?.scope || '') === 'work' ? 'work' : 'family';
+    }
+
+    // Which notes this screen's mode shows: the same rule as for tasks.
+    // Family mode shows family notes, work mode work notes, and work mode
+    // with the family calendar shown both.
+    function noteScopeVisible(note) {
+      return eventScopeVisible({ scope: noteScope(note) });
     }
 
     function effectiveNotes() {
@@ -22371,13 +22503,15 @@ Cancel = choose whether to delete the whole series.`);
       return `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     }
 
-    // Newest edit first.
+    // The notes this screen's mode shows, newest edit first.
     function sortedNotes() {
       return Object.entries(effectiveNotes().items)
+        .filter(([, item]) => noteScopeVisible(item))
         .map(([id, item]) => ({
           id,
           title: String(item?.title || ''),
           text: String(item?.text || ''),
+          scope: noteScope(item),
           createdAt: String(item?.createdAt || ''),
           updatedAt: String(item?.updatedAt || item?.createdAt || '')
         }))
@@ -22409,7 +22543,7 @@ Cancel = choose whether to delete the whole series.`);
     }
 
     // The note open in the Q panel, if any.
-    const noteUi = { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0, deleteTimer: null, notice: '' };
+    const noteUi = { editing: false, id: '', isNew: false, scope: '', baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0, deleteTimer: null, notice: '' };
 
     function noteStampLabel(iso) {
       const date = parseEventDate(iso);
@@ -22432,9 +22566,15 @@ Cancel = choose whether to delete the whole series.`);
       return { title: first >= 0 ? lines[first].trim() : 'Note', body: lines.slice(first + 1).join('\n').trim() };
     }
 
+    // A work note carries a mark only where it sits among family notes, as a
+    // work task does.
+    function noteMetaHtml(note) {
+      return `${showsWorkMark(note) ? '<span class="work-chip">Work</span>' : ''}${htmlEscape(noteStampLabel(note.updatedAt))}`;
+    }
+
     function noteRowHtml(note, pending) {
       const { title, body } = noteHeading(note);
-      const meta = [htmlEscape(noteStampLabel(note.updatedAt)), pending ? '<span class="is-pending">Not sent yet</span>' : '']
+      const meta = [noteMetaHtml(note), pending ? '<span class="is-pending">Not sent yet</span>' : '']
         .filter(Boolean)
         .join(' · ');
       return `
@@ -22545,7 +22685,7 @@ Cancel = choose whether to delete the whole series.`);
         <button class="cs-note-new" type="button" data-note-new>+ New note</button>
         ${noteUi.notice ? `<div class="cs-note-status config-help is-error" role="status">${htmlEscape(noteUi.notice)}</div>` : ''}
         ${notes.length ? `<div class="cs-note-list">${notes.map(note => noteRowHtml(note, pending.has(note.id))).join('')}</div>` : ''}
-        <div class="config-help">On every screen and phone; the wall shows a note icon by the to-do chip while there is one. Not secret, so leave passwords and door codes out.</div>`;
+        <div class="config-help">${workMode.on ? 'A note made here now is a work note: only screens in work mode show it.' : 'A note made here now is a family note. Screens in work mode show it only with the family calendar on.'} The wall shows a note icon by the to-do chip while there is one. Not secret, so leave passwords and door codes out.</div>`;
     }
 
     function openNote(id) {
@@ -22556,6 +22696,7 @@ Cancel = choose whether to delete the whole series.`);
         editing: true,
         id: id || newNoteId(),
         isNew: !id,
+        scope: item ? noteScope(item) : '',
         baseTitle: String(item?.title || ''),
         baseText: String(item?.text || ''),
         status: '',
@@ -22572,7 +22713,7 @@ Cancel = choose whether to delete the whole series.`);
 
     function closeNote() {
       clearTimeout(noteUi.deleteTimer);
-      Object.assign(noteUi, { editing: false, id: '', isNew: false, baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0 });
+      Object.assign(noteUi, { editing: false, id: '', isNew: false, scope: '', baseTitle: '', baseText: '', status: '', statusError: false, deleteArmedUntil: 0 });
       if (els.wxNotesRoot) els.wxNotesRoot.innerHTML = '';
       renderNotes();
     }
@@ -22597,8 +22738,11 @@ Cancel = choose whether to delete the whole series.`);
         change = { action: 'set', id: noteUi.id, title, text };
       } else {
         // A deleted note's id stays deleted on the server, so one brought
-        // back after another screen deleted it is saved under a new one.
-        change = { action: 'add', id: noteUi.isNew ? noteUi.id : newNoteId(), title, text };
+        // back after another screen deleted it is saved under a new one, as
+        // family or work as it was. A new note takes the mode the screen is
+        // in when it is saved.
+        const scope = noteUi.isNew ? newTaskScope() : noteUi.scope || newTaskScope();
+        change = { action: 'add', id: noteUi.isNew ? noteUi.id : newNoteId(), title, text, scope };
       }
       if (!queueNoteChange(change)) {
         setNoteEditorStatus(notePinMessage(), true);
@@ -22677,7 +22821,7 @@ Cancel = choose whether to delete the whole series.`);
     const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5v-9a2 2 0 0 0-2-2h-13a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9z"/><path d="M14.5 20.5v-4a2 2 0 0 1 2-2h4"/><path d="M7.5 8.5h9M7.5 12.5h5"/></svg>';
 
     function noteChipHtml() {
-      const count = Object.keys(effectiveNotes().items).length;
+      const count = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
       if (!count) return '';
       const label = count === 1 ? 'Read the note' : `Read the ${count} notes`;
       return `<button class="clock-chip note-chip" type="button" data-note-chip aria-label="${label}" title="${label}">${NOTE_SVG}</button>`;
@@ -22693,7 +22837,7 @@ Cancel = choose whether to delete the whole series.`);
             <article class="notes-view-note">
               <h3 class="notes-view-title">${htmlEscape(title)}</h3>
               ${body ? `<div class="notes-view-text">${htmlEscape(body)}</div>` : ''}
-              <div class="cs-note-meta">${htmlEscape(noteStampLabel(note.updatedAt))}</div>
+              <div class="cs-note-meta">${noteMetaHtml(note)}</div>
             </article>`;
         }).join('')
         : '<div class="cs-empty">No notes right now.</div>';
@@ -24012,6 +24156,7 @@ Cancel = choose whether to delete the whole series.`);
           selectEventPreview(pick);
         });
       }
+      bindUpcomingSwipe();
 
       if (els.heroEvent) {
         els.heroEvent.addEventListener('click', async event => {

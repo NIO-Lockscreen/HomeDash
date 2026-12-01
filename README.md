@@ -516,6 +516,18 @@ This version is tuned to use far fewer Vercel Blob operations:
 
 Tapping the clock opens the day selector in the left card. Picking a day there shows that day's task in the big hero panel on the right, and the selector **stays up** with the picked day outlined, so the next day is one tap away. The task is deliberately not repeated in the left card. If a day holds several tasks the selector shows the count and the hero cycles through them; flipping the hero gives complete / edit / delete for whichever one is showing. Tapping the clock again returns to today and brings the weather back.
 
+## Paging Upcoming by swiping
+
+When there are more upcoming tasks than fit, the ‹ › arrows by the count turn
+the page. On a touch screen a **sideways swipe anywhere on the Upcoming box**
+does the same: swipe left for the next tasks, right for the ones before. The
+cards follow the finger and give only a little at either end; let go past
+about 60 px and the page turns, with the new cards sliding in from that side,
+otherwise they spring back. An up-and-down drag is left alone, the tap that
+ends a swipe does not open a task, and a mouse drag does nothing (a mouse has
+the arrows). With reduced motion on, the page turns without the slide. The
+code is `bindUpcomingSwipe` in `index.html`.
+
 ## YouTube from your phone
 
 The wall display has a hidden panel by the clock. A slim handle sits on the left
@@ -846,6 +858,8 @@ in family mode; nothing in the page can survive that.
   pink ring wins on a task that is both.
 - **The to-do list takes the weather card's place** (see below), with a small
   weather pill to flip back to the weather.
+- **Notes follow the mode too** (see *Notes*): family notes in family mode,
+  work notes in work mode, both with the family calendar shown.
 - **On the phone**: a *Work* pill by the clock, *Create a new work task*, and
   the list subtitle says which tasks are shown.
 
@@ -863,8 +877,8 @@ task without one is family.
   which somebody switched on for it, is still sent.
 - **Widgets get the family only.** `/api/events` is public to read, and other
   sites show what it hands out: the car lockscreen and the Mac desktop widget.
-  A plain read is the family's view, with no work tasks and no work-only to-dos
-  (*both* to-dos stay). HomeDash's own pages read `/api/events?scope=all` and
+  A plain read is the family's view, with no work tasks, no work-only to-dos
+  (*both* to-dos stay) and no work notes. HomeDash's own pages read `/api/events?scope=all` and
   filter by each screen's mode, so a widget never needs changing for this.
 - Work mode is still *hidden*, not secret: anybody who adds `?scope=all` gets
   every task.
@@ -962,6 +976,17 @@ text box; line breaks are kept. Tap a note to change it; **Save** sends it,
 **Delete** asks for a second tap (*Sure?*). Like the to-do list, writing needs
 the admin PIN saved on the device.
 
+**Family or work.** Every note is one or the other, never both, and nobody
+picks it: a note saved on a screen in work mode (with or without the family
+calendar shown) is a **work** note, one saved anywhere else is a **family**
+note. It is settled when the note is made; editing it later, in any mode,
+leaves it as it was. Notes then follow the screen's mode like tasks do: family
+mode shows family notes, work mode work notes, and work mode with the family
+calendar shown both, a work note marked with a small *Work* chip. That goes for
+the Q panel's list, the note icon (and its count) and the notes it opens. Notes
+saved before this have no scope and are family notes. The Q panel says under
+the list which kind a note made there now would be.
+
 **The note icon.** While there is at least one note, the wall shows a note icon
 beside the to-do chip under the clock: the same chip, with the icon alone. With
 no notes there is no icon. A tap shows every note, newest first, in full, to
@@ -986,8 +1011,8 @@ panel, where notes are written, stays hidden.
   page reload loses it (the wall reloads itself after a deploy once it is idle),
   so save before walking away.
 - **Not secret.** `/api/events` is public to read (the car lockscreen's widget
-  reads it), and it carries the notes like it carries the family's tasks and
-  to-do list. Keep passwords and door codes out of them; the Q panel says so too.
+  reads it), and it carries the family notes like it carries the family's
+  tasks and to-do list; work notes are only in `?scope=all`, like work tasks. Keep passwords and door codes out of them; the Q panel says so too.
 
 ## The phone app on the wall
 

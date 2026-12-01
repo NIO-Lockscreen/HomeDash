@@ -8,8 +8,13 @@
 // /api/events is public to read (the car lockscreen reads it), and it carries
 // the notes like it carries the tasks and the to-do list.
 //
+// Each note belongs to the family or to work, never both: a note made on a
+// screen in work mode is a work note, any other is a family note. It is
+// settled when the note is made and an edit does not change it. A note saved
+// before notes had a scope has none, and reads as family.
+//
 // Stored shape:
-//   { items:   { '<id>': { title, text, createdAt, updatedAt } },
+//   { items:   { '<id>': { title, text, scope, createdAt, updatedAt } },
 //     deleted: { '<id>': '<ISO time it was deleted>' } }
 //
 // `deleted` remembers removed notes for a while, so an `add` that a slow phone
@@ -18,6 +23,7 @@
 // Everything here is pure: no Blob calls and no clock of its own (`now` is
 // passed in), so it runs under plain node for testing.
 
+export const NOTE_SCOPES = Object.freeze(['family', 'work']);
 export const NOTE_MAX_ITEMS = 100;
 export const NOTE_MAX_TITLE = 80;
 export const NOTE_MAX_TEXT = 4000;
@@ -49,6 +55,11 @@ export function cleanNoteText(value) {
     .slice(0, NOTE_MAX_TEXT);
 }
 
+// Anything but "work" is family, "both" included: a note is one or the other.
+export function cleanNoteScope(value) {
+  return String(value ?? '').trim().toLowerCase() === 'work' ? 'work' : 'family';
+}
+
 function cleanStamp(value) {
   const text = String(value || '').trim();
   return ISO.test(text) && Number.isFinite(Date.parse(text)) ? text : '';
@@ -62,6 +73,7 @@ function cleanItem(value) {
   return {
     title,
     text,
+    scope: cleanNoteScope(value.scope),
     createdAt: cleanStamp(value.createdAt),
     updatedAt: cleanStamp(value.updatedAt)
   };
@@ -107,8 +119,9 @@ function requireId(change) {
 // Applies one change. Every change states the result it wants, so a change
 // that is sent twice lands the same way twice:
 //
-//   add    { id, title, text }    a new note (no-op if it exists or was deleted)
-//   set    { id, title?, text? }  edit a note; the last save wins
+//   add    { id, title, text, scope }  a new note (no-op if it exists or was deleted)
+//   set    { id, title?, text? }       edit a note; the last save wins. Its
+//                                      scope stays as it was made.
 //   delete { id }                 remove a note
 function applyOne(next, change, nowIso) {
   const action = String(change?.action || '');
@@ -120,7 +133,7 @@ function applyOne(next, change, nowIso) {
     const text = cleanNoteText(change.text);
     if (!title && !text) throw noteError('Write something in the note first.');
     if (Object.keys(next.items).length >= NOTE_MAX_ITEMS) throw noteError('There are too many notes. Delete some old ones first.');
-    next.items[id] = { title, text, createdAt: nowIso, updatedAt: nowIso };
+    next.items[id] = { title, text, scope: cleanNoteScope(change.scope), createdAt: nowIso, updatedAt: nowIso };
     return;
   }
 
@@ -164,7 +177,7 @@ export function applyNoteChanges(current, changes, now = new Date()) {
 // The part of a note a change decides. Stamps are left out: the same change
 // written by a retry carries a different stamp and is still the same change.
 function itemShape(item) {
-  return item ? JSON.stringify([item.title, item.text]) : 'none';
+  return item ? JSON.stringify([item.title, item.text, item.scope]) : 'none';
 }
 
 // Is this batch present in what the store kept?

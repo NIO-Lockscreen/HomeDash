@@ -828,17 +828,15 @@ function syncFields(document) {
 
 // The family's view of the store: what a plain read of /api/events hands out.
 // Other sites read it (the car lockscreen, the Mac desktop widget) and show
-// whatever comes back, so work tasks and work-only to-dos are left out here.
-// HomeDash's own pages ask for everything with ?scope=all and filter by each
-// screen's mode themselves.
+// whatever comes back, so work tasks, work-only to-dos and work notes are left
+// out here. HomeDash's own pages ask for everything with ?scope=all and filter
+// by each screen's mode themselves.
 function familyView(fields, events) {
-  const items = {};
-  for (const [id, item] of Object.entries(fields.todos.items)) {
-    if (item.scope !== 'work') items[id] = item;
-  }
+  const notFromWork = list => Object.fromEntries(Object.entries(list).filter(([, item]) => item.scope !== 'work'));
   return {
     ...fields,
-    todos: { ...fields.todos, items },
+    todos: { ...fields.todos, items: notFromWork(fields.todos.items) },
+    notes: { ...fields.notes, items: notFromWork(fields.notes.items) },
     events: (Array.isArray(events) ? events : []).filter(event => cleanEventScope(event?.scope) !== 'work')
   };
 }

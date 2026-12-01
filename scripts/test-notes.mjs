@@ -12,7 +12,8 @@ import {
   normalizeNotes,
   applyNoteChanges,
   noteChangesSurvived,
-  cleanNoteText
+  cleanNoteText,
+  cleanNoteScope
 } from '../api/_notes.js';
 
 const T0 = new Date('2026-11-27T12:00:00.000Z');
@@ -36,6 +37,7 @@ test('add, edit and delete a note', () => {
   assert.deepEqual(notes.items.n1, {
     title: 'Gift ideas',
     text: 'Lego\nBook',
+    scope: 'family',
     createdAt: T0.toISOString(),
     updatedAt: T0.toISOString()
   });
@@ -127,4 +129,37 @@ test('a save is confirmed only when the store kept it', () => {
   const deleted = applyNoteChanges(expected, { action: 'delete', id: 'n1' }, later(2000));
   assert.equal(noteChangesSurvived(deleted, [{ action: 'delete', id: 'n1' }], deleted), true);
   assert.equal(noteChangesSurvived(expected, [{ action: 'delete', id: 'n1' }], deleted), false);
+});
+
+test('a note is family or work, never both, and keeps it through edits', () => {
+  let notes = applyNoteChanges(null, [
+    { action: 'add', id: 'w1', title: 'Q4 numbers', scope: 'work' },
+    { action: 'add', id: 'f1', title: 'Gift ideas', scope: 'family' },
+    { action: 'add', id: 'b1', title: 'Both?', scope: 'both' },
+    { action: 'add', id: 'n1', title: 'No scope sent' }
+  ], T0);
+  assert.equal(notes.items.w1.scope, 'work');
+  assert.equal(notes.items.f1.scope, 'family');
+  assert.equal(notes.items.b1.scope, 'family');
+  assert.equal(notes.items.n1.scope, 'family');
+  // An edit, even one that names a scope, leaves it as it was made.
+  notes = applyNoteChanges(notes, [
+    { action: 'set', id: 'w1', title: 'Q4 numbers, final' },
+    { action: 'set', id: 'f1', title: 'Gift ideas 2', scope: 'work' }
+  ], later(1000));
+  assert.equal(notes.items.w1.scope, 'work');
+  assert.equal(notes.items.f1.scope, 'family');
+  // Notes stored before there was a scope are family.
+  const old = normalizeNotes({ items: { o1: { title: 'Wifi', text: 'Guest' } } });
+  assert.equal(old.items.o1.scope, 'family');
+  assert.equal(cleanNoteScope('WORK'), 'work');
+  assert.equal(cleanNoteScope('both'), 'family');
+});
+
+test('a save is not confirmed if the note came back with another scope', () => {
+  const change = { action: 'add', id: 'w1', title: 'Standup', scope: 'work' };
+  const expected = applyNoteChanges(null, change, T0);
+  const asFamily = applyNoteChanges(null, { ...change, scope: 'family' }, T0);
+  assert.equal(noteChangesSurvived(expected, [change], expected), true);
+  assert.equal(noteChangesSurvived(asFamily, [change], expected), false);
 });
