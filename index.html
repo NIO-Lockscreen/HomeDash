@@ -4304,13 +4304,13 @@
 
     /* Event borders (the Q panel's switch, see dayRings): a thin ring with a
        soft glow, drawn like Sofia's, around every task card: blue when the
-       task falls on one of Sofia's days, black on the others. The cards
+       task falls on one of Sofia's days, gray on the others. The cards
        always carry the day's class; only .show-day-rings on the display
        draws it. Sofia's pink ring and the work ring win where they apply.
        Each card keeps its own drop shadow under the ring. */
     .day-ring {
-      --day-ring: rgba(22, 20, 18, 0.78);
-      --day-glow: rgba(22, 20, 18, 0.16);
+      --day-ring: rgba(128, 124, 118, 0.72);
+      --day-glow: rgba(128, 124, 118, 0.2);
     }
 
     .day-ring.is-sofia-day {
@@ -6606,7 +6606,7 @@
         <button id="monthTodayBtn" class="btn secondary" type="button">Current month</button>
         <button id="daughterAddBtn" class="btn" type="button">Add daughter period</button>
         <div class="month-actions-end">
-          <button id="monthDayRingsBtn" class="btn secondary month-ring-toggle" type="button" aria-pressed="false" title="A border around every task: blue on Sofia's days, black on the others"><span class="month-ring-switch" aria-hidden="true"></span>Event borders</button>
+          <button id="monthDayRingsBtn" class="btn secondary month-ring-toggle" type="button" aria-pressed="false" title="A border around every task: blue on Sofia's days, gray on the others"><span class="month-ring-switch" aria-hidden="true"></span>Event borders</button>
           <button id="monthSettingsBtn" class="btn secondary" type="button">Settings</button>
         </div>
       </div>
@@ -6758,7 +6758,7 @@
       <button type="button" data-card-drop="last">Last</button>
     </div>
     <button type="button" id="wxDebugShadows">Card shadows</button>
-    <button type="button" id="wxDebugDayRings" title="Blue on Sofia's days, black on the others">Event borders</button>
+    <button type="button" id="wxDebugDayRings" title="Blue on Sofia's days, gray on the others">Event borders</button>
     <button type="button" id="wxDebugTurn">Turn the cards over</button>
   </section>
   <canvas id="weatherPop" class="weather-pop" aria-hidden="true"></canvas>
@@ -6861,7 +6861,7 @@
           <button id="csDayRingsBtn" class="cs-row cs-switch-row" type="button" role="switch" aria-checked="false">
             <span class="cs-row-text">
               <span class="cs-row-label">Blue Sofia frame</span>
-              <span class="config-help">A ring round every task: blue on Sofia's days, black on the others.</span>
+              <span class="config-help">A ring round every task: blue on Sofia's days, gray on the others.</span>
             </span>
             <span class="month-ring-switch" aria-hidden="true"></span>
           </button>
@@ -9187,7 +9187,7 @@
     // The Q panel's Event borders switch, remembered on this screen (off until
     // it is turned on): every task card gets a thin ring like Sofia's, blue
     // when the task starts on one of Sofia's days (the blue days of the month
-    // view, see daughterPeriodForDate) and black on the others. The cards
+    // view, see daughterPeriodForDate) and gray on the others. The cards
     // always carry the day's class and the switch only shows it, so it takes
     // effect at once; the wall redraws every minute, so a period moved on
     // another screen shows here within a minute.
