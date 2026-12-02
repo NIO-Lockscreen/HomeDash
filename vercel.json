@@ -6,6 +6,9 @@
     },
     "api/tv/*.js": {
       "maxDuration": 60
+    },
+    "api/ai/*.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

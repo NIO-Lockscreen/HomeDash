@@ -1499,6 +1499,51 @@
     }
     .hero-back-actions .tiny-btn { touch-action: manipulation; cursor: pointer; }
 
+    /* The screen's mode, switched from the back of the big card: the same
+       three modes W steps through. It sits in the kicker's row, so the back
+       keeps its grid rows. */
+    .hero-back-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+      flex-wrap: wrap;
+    }
+    .hero-mode-toggle {
+      display: inline-flex;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(47,43,39,.07);
+      border: 1px solid var(--line);
+      position: relative;
+      z-index: 6;
+    }
+    .hero-mode-btn {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 900;
+      font-size: clamp(12px, .95vw, 15px);
+      letter-spacing: .03em;
+      min-height: 38px;
+      padding: 0 clamp(12px, 1.1vw, 18px);
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color .2s ease, color .2s ease;
+    }
+    .hero-mode-btn.is-on { background: rgba(47,43,39,.9); color: white; }
+    .hero-mode-btn.is-on[data-hero-mode="work"],
+    .hero-mode-btn.is-on[data-hero-mode="both"] { background: var(--work); }
+    .event-hero.is-flipped .hero-mode-toggle,
+    .event-hero.is-flipped .hero-mode-toggle * {
+      transform: translateZ(2px);
+      -webkit-transform: translateZ(2px);
+    }
+
     .hero-back-return {
       color: var(--muted);
       font-weight: 800;
@@ -9344,7 +9389,10 @@
       els.heroEvent.classList.toggle('is-sofia-day', isOnSofiaDay(event));
       if (els.heroBack) {
         els.heroBack.innerHTML = `
-          <div class="selected-event-kicker">Task details</div>
+          <div class="hero-back-head">
+            <div class="selected-event-kicker">Task details</div>
+            ${heroModeToggleHtml()}
+          </div>
           <h2 class="hero-back-title">${htmlEscape(event.title)}</h2>
           <div class="hero-back-detail">${htmlEscape(eventDetailsText(event))}</div>
           ${emailReminderStatusHtml(event, 'hero')}
@@ -18091,13 +18139,21 @@ Cancel = choose whether to delete the whole series.`);
       const editButton = event.target.closest?.('[data-hero-edit]');
       const deleteButton = event.target.closest?.('[data-hero-delete-instance]');
       const closeButton = event.target.closest?.('[data-hero-close]');
-      if (!completeButton && !editButton && !deleteButton && !closeButton) return false;
+      const modeButton = event.target.closest?.('[data-hero-mode]');
+      if (!completeButton && !editButton && !deleteButton && !closeButton && !modeButton) return false;
 
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation?.();
 
       try {
+        // A new mode redraws the screen for it, which turns the card back
+        // over to show that mode's task.
+        if (modeButton) {
+          setScreenMode(modeButton.dataset.heroMode);
+          return true;
+        }
+
         if (completeButton) {
           if (!ensureDisplayActionPin()) return true;
           completeButton.disabled = true;
@@ -21754,6 +21810,27 @@ Cancel = choose whether to delete the whole series.`);
       applyWorkModeChrome();
     }
 
+    // The three modes by name: 'family', 'work' (work only) and 'both' (work
+    // with the family calendar shown).
+    const SCREEN_MODES = [['family', 'Family'], ['work', 'Work'], ['both', 'Both']];
+
+    function currentScreenMode() {
+      if (!workMode.on) return 'family';
+      return workMode.showFamily ? 'both' : 'work';
+    }
+
+    function setScreenMode(mode) {
+      if (!SCREEN_MODES.some(([name]) => name === mode) || mode === currentScreenMode()) return;
+      if (mode === 'family') setWorkMode(false);
+      else setWorkMode(true, mode === 'both');
+    }
+
+    // The Family / Work / Both switch on the back of the big task card.
+    function heroModeToggleHtml() {
+      const current = currentScreenMode();
+      return `<div class="hero-mode-toggle" role="group" aria-label="Calendar shown on this screen">${SCREEN_MODES.map(([mode, label]) => `<button type="button" class="hero-mode-btn${mode === current ? ' is-on' : ''}" data-hero-mode="${mode}" aria-pressed="${mode === current}">${label}</button>`).join('')}</div>`;
+    }
+
     // W on a keyboard steps this screen round its three modes: Family, Work,
     // Work with the family calendar shown (Both), and back to Family.
     function cycleWorkMode() {
@@ -24104,7 +24181,7 @@ Cancel = choose whether to delete the whole series.`);
         handleHeroBackActionClick(event);
       }, true);
       document.addEventListener('pointerdown', event => {
-        if (event.target.closest?.('[data-hero-complete], [data-hero-edit], [data-hero-delete-instance], [data-hero-close], [data-display-add-email-reminders], [data-display-email-recipient]')) {
+        if (event.target.closest?.('[data-hero-complete], [data-hero-edit], [data-hero-delete-instance], [data-hero-close], [data-hero-mode], [data-display-add-email-reminders], [data-display-email-recipient]')) {
           event.stopPropagation();
         }
       }, true);
