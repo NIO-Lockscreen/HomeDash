@@ -1,0 +1,208 @@
+// Tests for what the AI link reads out and how it reads what an AI sends
+// (api/_ai-calendar.js, and Sofia's schedule in api/_daughter-periods.js).
+// Pure functions, so plain node runs them with nothing installed:
+//
+//   node --test scripts/test-ai.mjs
+//
+// The endpoint itself, with Vercel Blob faked, is scripts/test-ai-endpoint.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DAUGHTER_SCHEDULE, daughterPeriodsInRange } from '../api/_daughter-periods.js';
+import {
+  parseWhen,
+  readRange,
+  expandOccurrences,
+  sofiaDays,
+  taskFromInput,
+  findSameTask,
+  overviewText,
+  overviewJson,
+  helpLines,
+  cleanRepeat,
+  namesSofia
+} from '../api/_ai-calendar.js';
+
+const TZ = 'Europe/Oslo';
+const span = periods => periods.map(p => `${p.start}..${p.end}`);
+
+test("the server's copy of Sofia's schedule is the wall's", () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const match = /const DAUGHTER_SCHEDULE = (\[[\s\S]*?\n {4}\]);/.exec(html);
+  assert.ok(match, 'DAUGHTER_SCHEDULE not found in index.html');
+  const wall = new Function(`return ${match[1]};`)();
+  assert.deepEqual(DAUGHTER_SCHEDULE, wall);
+  assert.match(html, /const DAUGHTER_PERIOD_INTERVAL_DAYS = 14;/);
+});
+
+test("Sofia's periods follow the three parts of the schedule", () => {
+  // Every other Wednesday from 13 May, until the handovers take over on 19 Nov.
+  assert.deepEqual(span(daughterPeriodsInRange(null, '2026-10-22', '2026-11-30')), [
+    '2026-10-28..2026-11-04',
+    '2026-11-11..2026-11-18',
+    '2026-11-24..2026-12-01'
+  ]);
+  assert.deepEqual(span(daughterPeriodsInRange(null, '2026-12-01', '2026-12-31')), [
+    '2026-11-24..2026-12-01',
+    '2026-12-06..2026-12-07',
+    '2026-12-11..2026-12-16',
+    '2026-12-23..2026-12-27',
+    '2026-12-31..2027-01-07'
+  ]);
+  // The opposite weeks from 27 January 2027.
+  assert.deepEqual(span(daughterPeriodsInRange(null, '2027-01-20', '2027-02-20')), [
+    '2027-01-13..2027-01-21',
+    '2027-01-27..2027-02-03',
+    '2027-02-10..2027-02-17'
+  ]);
+});
+
+test('changes made by hand in the month view win over the schedule', () => {
+  const stored = {
+    overrides: {
+      '2026-12-06': { start: '2026-12-05', end: '2026-12-08' },
+      '2026-12-11': { deleted: true },
+      // Keyed by a start the schedule does not have: ignored, as on the wall.
+      '2026-12-02': { start: '2026-12-02', end: '2026-12-03' }
+    },
+    extra: { trip: { start: '2026-12-19', end: '2026-12-20' } }
+  };
+  const periods = daughterPeriodsInRange(stored, '2026-12-02', '2026-12-22');
+  assert.deepEqual(span(periods), ['2026-12-05..2026-12-08', '2026-12-19..2026-12-20']);
+  assert.equal(periods[0].changed, true);
+  assert.equal(periods[1].added, true);
+});
+
+test('times an AI sends are local Oslo time unless they carry an offset', () => {
+  assert.equal(parseWhen('2026-12-05T14:00', TZ).date.toISOString(), '2026-12-05T13:00:00.000Z');
+  assert.equal(parseWhen('2026-07-05 14:00', TZ).date.toISOString(), '2026-07-05T12:00:00.000Z');
+  assert.equal(parseWhen('2026-12-05T14:00:30', TZ).date.toISOString(), '2026-12-05T13:00:00.000Z');
+  const dateOnly = parseWhen('2026-12-05', TZ);
+  assert.equal(dateOnly.date.toISOString(), '2026-12-05T08:00:00.000Z');
+  assert.equal(dateOnly.dateOnly, true);
+  assert.equal(parseWhen('2026-12-05T14:00Z', TZ).date.toISOString(), '2026-12-05T14:00:00.000Z');
+  assert.equal(parseWhen('2026-12-05T14:00+05:00', TZ).date.toISOString(), '2026-12-05T09:00:00.000Z');
+  for (const bad of ['', 'tomorrow', '2026-02-30', '2026-12-05T25:00', '2026-12-05T14:61', '05.12.2026 14:00']) {
+    assert.equal(parseWhen(bad, TZ), null, bad);
+  }
+});
+
+test('a read covers whole local days', () => {
+  const now = new Date('2026-12-02T23:30:00Z'); // 00:30 on 3 Dec in Oslo
+  const range = readRange({}, now, TZ);
+  assert.equal(range.today, '2026-12-03');
+  assert.equal(range.from, '2026-12-03');
+  assert.equal(range.to, '2027-01-01');
+  assert.equal(range.start.toISOString(), '2026-12-02T23:00:00.000Z');
+  assert.equal(range.end.toISOString(), '2027-01-01T22:59:59.999Z');
+  assert.equal(readRange({ from: '2026-12-24', days: '3' }, now, TZ).to, '2026-12-26');
+  assert.equal(readRange({ from: '2026-01-01', to: '2030-01-01' }, now, TZ).to, '2027-02-04');
+  assert.throws(() => readRange({ from: '2026-12-24', to: '2026-12-01' }, now, TZ), /before/);
+  assert.throws(() => readRange({ from: 'soon' }, now, TZ), /from/);
+  assert.throws(() => readRange({ days: '0' }, now, TZ), /days/);
+});
+
+test('repeating tasks are expanded in local time, across daylight saving', () => {
+  const events = [
+    // Tuesday 20 Oct 2026 10:00 in Oslo (summer time); clocks go back on 25 Oct.
+    { id: 'gym', title: 'Gym', start: '2026-10-20T08:00:00.000Z', end: '2026-10-20T09:00:00.000Z', repeat: 'weekly', excludedDates: ['2026-11-03'], completedDates: ['2026-10-27'] },
+    { id: 'leap', title: 'Leap day', start: '2024-02-29T11:00:00.000Z', repeat: 'yearly' },
+    { id: 'once', title: 'Meeting', start: '2026-10-28T13:00:00.000Z', scope: 'work', completed: true },
+    { id: 'kid', title: 'Hente Sofia', start: '2026-10-29T14:00:00.000Z', scope: 'family' }
+  ];
+  const range = readRange({ from: '2026-10-20', to: '2026-11-10' }, new Date('2026-10-20T06:00:00Z'), TZ);
+  const all = expandOccurrences(events, range.start, range.end, { timeZone: TZ });
+  const gym = all.filter(o => o.id === 'gym');
+  assert.deepEqual(gym.map(o => `${o.date} ${o.time}-${o.endTime}`), [
+    '2026-10-20 10:00-11:00',
+    '2026-10-27 10:00-11:00',
+    '2026-11-10 10:00-11:00'
+  ]);
+  assert.equal(gym[1].start, '2026-10-27T09:00:00.000Z');
+  assert.deepEqual(gym.map(o => o.completed), [false, true, false]);
+  assert.equal(all.find(o => o.id === 'once').completed, true);
+  assert.equal(all.find(o => o.id === 'kid').sofia, true);
+  assert.deepEqual(expandOccurrences(events, range.start, range.end, { timeZone: TZ, scope: 'work' }).map(o => o.id), ['once']);
+  assert.ok(!expandOccurrences(events, range.start, range.end, { timeZone: TZ, scope: 'family' }).some(o => o.id === 'once'));
+
+  const leapIn = (from, to) => {
+    const r = readRange({ from, to }, new Date(`${from}T12:00:00Z`), TZ);
+    return expandOccurrences(events, r.start, r.end, { timeZone: TZ }).filter(o => o.id === 'leap').map(o => `${o.date} ${o.time}`);
+  };
+  assert.deepEqual(leapIn('2027-01-01', '2027-12-31'), []);
+  assert.deepEqual(leapIn('2028-01-01', '2028-12-31'), ['2028-02-29 12:00']);
+});
+
+test('Sofia is named as the wall names her', () => {
+  for (const title of ['Hente Sofia', 'Sofias bursdag', "Sofia's party", 'sofia']) assert.equal(namesSofia({ title }), true, title);
+  for (const title of ['Sofiahallen', 'Sofie', 'Sophia']) assert.equal(namesSofia({ title }), false, title);
+});
+
+test("today's place in Sofia's schedule", () => {
+  const inside = sofiaDays(null, readRange({}, new Date('2026-12-06T10:00:00Z'), TZ));
+  assert.equal(inside.today, true);
+  assert.deepEqual([inside.current.start, inside.current.end], ['2026-12-06', '2026-12-07']);
+  assert.equal(inside.next.start, '2026-12-11');
+  assert.ok(inside.days.has('2026-12-07') && !inside.days.has('2026-12-08'));
+
+  const outside = sofiaDays(null, readRange({}, new Date('2026-12-02T10:00:00Z'), TZ));
+  assert.equal(outside.today, false);
+  assert.equal(outside.current, null);
+  assert.equal(outside.next.start, '2026-12-06');
+});
+
+test('a task from an AI is checked and cleaned', () => {
+  const { event, notes } = taskFromInput({ title: '  Tannlege  Sofia ', start: '2026-12-05', end: '2026-12-05T10:00', repeat: 'every other week', location: 'Storgata 3' }, TZ);
+  assert.deepEqual(event, {
+    title: 'Tannlege Sofia',
+    start: '2026-12-05T08:00:00.000Z',
+    end: '2026-12-05T09:00:00.000Z',
+    repeat: 'biweekly',
+    scope: 'family',
+    location: 'Storgata 3',
+    note: ''
+  });
+  assert.match(notes.join(' '), /09:00/);
+  assert.equal(taskFromInput({ title: 'Q4', start: '2026-12-05T14:00', scope: 'WORK' }, TZ).event.scope, 'work');
+  assert.match(taskFromInput({ title: 'x'.repeat(100), start: '2026-12-05T14:00' }, TZ).notes.join(' '), /cut to 80/);
+  assert.throws(() => taskFromInput({ start: '2026-12-05T14:00' }, TZ), /title/);
+  assert.throws(() => taskFromInput({ title: 'A', start: 'friday' }, TZ), /start/);
+  assert.throws(() => taskFromInput({ title: 'A', start: '2026-12-05T14:00', end: '2026-12-05T13:00' }, TZ), /after/);
+  assert.throws(() => taskFromInput({ title: 'A', start: '2026-12-05T14:00', repeat: 'daily' }, TZ), /repeat/);
+  assert.throws(() => taskFromInput({ title: 'A', start: '2026-12-05T14:00', scope: 'school' }, TZ), /scope/);
+  assert.equal(cleanRepeat(''), 'none');
+  assert.equal(cleanRepeat('Yearly'), 'yearly');
+});
+
+test('the same add twice finds the first one', () => {
+  const events = [{ id: 'a', title: 'Tannlege', start: '2026-12-05T13:00:00.000Z', scope: 'family' }];
+  assert.equal(findSameTask(events, { title: 'tannlege', start: '2026-12-05T13:00:00.000Z', scope: 'family' })?.id, 'a');
+  assert.equal(findSameTask(events, { title: 'Tannlege', start: '2026-12-05T13:00:00.000Z', scope: 'work' }), null);
+  assert.equal(findSameTask(events, { title: 'Tannlege', start: '2026-12-05T14:00:00.000Z', scope: 'family' }), null);
+});
+
+test('the text read has the days, Sofia, and how to add only for the write key', () => {
+  const now = new Date('2026-12-06T08:15:00Z');
+  const range = readRange({ days: '7' }, now, TZ);
+  const events = [
+    { id: 'e1', title: 'Hente Sofia', start: '2026-12-06T14:00:00.000Z', end: '2026-12-06T15:00:00.000Z', location: 'Skolen', note: 'Ta med\nlue' },
+    { id: 'e2', title: 'Standup', start: '2026-12-08T08:00:00.000Z', repeat: 'weekly', scope: 'work', imageUrl: 'https://x/y.jpg' }
+  ];
+  const read = { occurrences: expandOccurrences(events, range.start, range.end, { timeZone: TZ }), sofia: sofiaDays(null, range), range, scope: 'all', now, timeZone: TZ };
+  const base = 'https://home.example/api/ai';
+  const text = overviewText({ ...read, link: { base, key: 'k'.repeat(20), canWrite: true } });
+  assert.match(text, /Now: Sun 6 Dec 2026 09:15 \(Europe\/Oslo\)/);
+  assert.match(text, /Today is one of Sofia's days: Sun 6 Dec – Mon 7 Dec 2026 \(2 days\)/);
+  assert.match(text, /### Sun 6 Dec 2026 · today · Sofia's day\n- 15:00–16:00 Hente Sofia @ Skolen \[Sofia\] — Ta med lue \(id: e1\)/);
+  assert.match(text, /### Tue 8 Dec 2026\n- 09:00 Standup \[work, repeats weekly\] \(id: e2, has a picture\)/);
+  assert.match(text, /## Adding \(this key can write\)/);
+  assert.match(text, /action=add&title=Dentist&start=2026-12-05T14:00/);
+  const readOnly = overviewText({ ...read, link: { base, key: 'r'.repeat(20), canWrite: false } });
+  assert.doesNotMatch(readOnly, /Adding \(this key can write\)/);
+  assert.match(helpLines({ base, key: 'r'.repeat(20), canWrite: false }).join('\n'), /can only read/);
+
+  const json = overviewJson(read);
+  assert.equal(json.sofia.today, true);
+  assert.equal(json.events[0].sofiaDay, true);
+  assert.equal(json.events.find(e => e.id === 'e2').sofiaDay, false);
+});

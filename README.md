@@ -35,6 +35,13 @@ Phone admin mode:
 https://your-project.vercel.app/?admin=1
 ```
 
+For an AI to read the calendar and Sofia's days, and add events and pictures
+(see **The AI link**):
+
+```txt
+https://your-project.vercel.app/api/ai?key=<AI_API_KEY>
+```
+
 ## Offline / busy-server safety
 
 When you create, edit, complete, or delete a task from the phone, the app first stores the change on the phone in a pending queue. It then sends the change to Vercel. If Vercel is busy or the network fails, the task stays in the local queue and the app retries by itself after 15 seconds, then 30 seconds, 1, 2 and 5 minutes, and whenever the phone comes back online, the screen is tapped or the task list is refreshed. The automatic retries stop after that, because each attempt costs Blob reads; a save that is still stuck waits for the next refresh, tap or reconnect.
@@ -830,6 +837,10 @@ them **Family calendar: hidden / shown**.
   opening the panel: **Family → Work → Both** (work with the family calendar
   shown) → Family. Like Q, it does nothing while typing in a field or while the
   phone is up on the wall.
+- **The back of the big task card** (tap the big photo to turn it over) has
+  **Family / Work / Both** in its top right corner, with the screen's mode lit.
+  One tap switches the wall, no keyboard or hold needed; the screen redraws for
+  the new mode, which turns the card back over to show that mode's task.
 
 The choice survives reloads and the five-minute idle reset. It is saved twice,
 in `localStorage` and in a `homedash_mode` cookie (`work`, `family`, with
@@ -884,6 +895,111 @@ task without one is family.
   every task.
 - A wall page that was open before this deploy shows work tasks as family ones
   until it reloads; it reloads by itself when it notices the new deploy.
+
+## The AI link
+
+One link lets an AI read the calendar and Sofia's days, and, with the write
+key, add events and pictures: a chat you paste the link into, an agent, a
+Custom GPT, or Claude / ChatGPT through MCP.
+
+```txt
+https://your-project.vercel.app/api/ai?key=<AI_API_KEY>
+```
+
+### Setting it up
+
+Add these in Vercel → Settings → Environment Variables, then redeploy:
+
+| Variable | Does |
+| --- | --- |
+| `AI_API_KEY` | Reads **and writes** (adds events and pictures). |
+| `AI_READ_KEY` | Optional. Only reads: give this one to an AI that should not change anything. |
+
+Each must be at least 16 characters; make them random, for instance with
+`openssl rand -hex 24`. Without either, the link answers that it is not set up.
+`ADMIN_PIN` must be set as well, since writes go through `/api/events` with it.
+A key can also be sent as `Authorization: Bearer <key>` or `X-Api-Key`
+instead of in the link. Change a key in Vercel to shut out everyone who has
+the old link.
+
+### Reading
+
+Opening the link gives plain text (Markdown) an AI takes in at once: the time
+now, Sofia's days (whether today is one, the current or next period, every
+period in the range), then the events day by day, each with its time, place,
+note, *work*, *repeats weekly*, *done* and *Sofia* marks, and its id. Days that
+are Sofia's days say so. With the write key it ends with how to add.
+
+- **Range**: today and the next 30 days. `from=2027-01-01`, `to=2027-01-31`,
+  or `days=90` (up to 400).
+- **Calendar**: both, each work event marked. `scope=family` or `scope=work`.
+- **JSON**: `format=json`.
+
+Repeating tasks are expanded into the dates they fall on, in Oslo time (a
+weekly task keeps its clock time across a daylight-saving change), and a
+date taken out of a repeating task is left out. Sofia's days are worked out
+on the server from `DAUGHTER_SCHEDULE` in `api/_daughter-periods.js`, a copy
+of the wall's (`index.html`), with the month view's changes by hand applied.
+`scripts/test-ai.mjs` fails if the two copies differ: change both together.
+
+### Adding
+
+With `AI_API_KEY`, POST JSON to the same link:
+
+```json
+{ "title": "Tannlege", "start": "2026-12-05T14:00", "end": "2026-12-05T15:00",
+  "location": "Storgata 3", "note": "", "repeat": "none", "scope": "family",
+  "imageUrl": "https://example.com/photo.jpg" }
+```
+
+or, for an AI that can only open links,
+`/api/ai?key=…&action=add&title=Tannlege&start=2026-12-05T14:00&image=https://…`.
+
+- Only `title` and `start` are needed. Times without an offset are Oslo time;
+  a date alone is put at 09:00 (the reply says so). `repeat` is `none`,
+  `weekly`, `biweekly` or `yearly`; `scope` is `family` (default) or `work`.
+- **The same add twice adds one task**: the same title (any case) at the same
+  time on the same calendar answers *Already in the calendar* and changes
+  nothing. A link opened twice, or a retried request, cannot double a task.
+- **Pictures**: a public link (`image` / `imageUrl`) or the picture itself
+  (`imageBase64`, plain or as a `data:` URI, POST only, about 3 MB at most
+  since Vercel takes 4.5 MB per request). JPEG, PNG, WebP or GIF up to 4 MB,
+  checked by its bytes, not its name. It is copied into the Blob store where
+  the phone's uploads go (named by its content, so the same picture is stored
+  once), so it stays when the link it came from goes. A task added without a
+  picture gets a stock picture when its title names a stock word, as on the
+  phone. Links to private or local addresses are refused, after redirects too.
+- **A picture for a task already there**: POST
+  `{"action": "picture", "id": "<id>", "imageUrl": "…"}` (or
+  `action=picture&id=…&image=…` in the link). The id is the one the read gives.
+- Nothing can be deleted or edited otherwise through the link.
+
+A write goes through `/api/events` itself, run in the same function with the
+admin PIN, so it gets every guard a save from the phone gets: the confirmed
+read-modify-write, the version marker (every screen shows it within a
+minute), stock pictures and email reminders. A picture that cannot be fetched
+or read stops the add before anything is saved.
+
+### MCP
+
+The same link is an MCP server (Streamable HTTP, stateless JSON), so it can be
+added as a custom connector in Claude or ChatGPT with the key in its URL. Its
+tools: `get_calendar`, `get_sofia_days` and, with the write key,
+`add_event` and `set_event_picture`. The read key lists only the first two.
+
+### Costs
+
+A read is one `/api/events` read (one simple Blob operation, often answered
+from the function's one-minute cache). An add is a confirmed read and a save,
+as from the phone, plus one upload when it brings a picture. The function is
+`api/ai/index.js` (30 seconds, for fetching a picture); the rules are in
+`api/_ai-calendar.js`.
+
+```txt
+node --test scripts/test-ai.mjs
+npm install
+node --experimental-test-module-mocks --test scripts/test-ai-endpoint.mjs
+```
 
 ## To-do list
 
@@ -1541,7 +1657,7 @@ the job waits at least six hours between tries, and a revoked Google sign-in
 waits for you to connect again.
 
 All of it is one function (`api/tv/[action].js`): Hobby allows twelve per
-deployment and HomeDash now uses seven. Drawing a picture takes 1–4 seconds; a
+deployment and HomeDash now uses eight (the AI link is the eighth). Drawing a picture takes 1–4 seconds; a
 run stops starting new pictures after 38 seconds (the function's limit is 60),
 saves what it did, and answers `"more": true`. The catch-up cron and the
 **Update the TV now** button then simply call it again.
