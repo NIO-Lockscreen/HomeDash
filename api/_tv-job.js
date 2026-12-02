@@ -43,7 +43,9 @@ import {
   getAlbum,
   uploadToAlbum,
   albumItems,
-  removeFromAlbum
+  removeFromAlbum,
+  addToAlbum,
+  appMediaItems
 } from './_tv-google.js';
 
 // The function is cut off at 60 seconds (vercel.json). No new slide is
@@ -79,6 +81,112 @@ function needsPhoto(record, { anyTries = false } = {}) {
 
 export function albumTitle() {
   return String(process.env.TV_ALBUM_TITLE || 'HomeDash TV').trim().slice(0, 500) || 'HomeDash TV';
+}
+
+// ---------------------------------------------------------------------------
+// The retired album
+//
+// Google's Library API cannot delete a picture, so every picture taken out of
+// the TV album stays in the library. They are gathered in a second album
+// instead, so cleaning up is: open it, select all, delete. Stored in the state
+// as `retired`: { album: { id, title, url, createdAt }, sweptAt }.
+//
+// Nothing here fails a run. A picture that could not be moved stays loose in
+// the library, and the sweep gathers it on a later run.
+
+export function retiredAlbumTitle() {
+  return `${albumTitle()} – retired`.slice(0, 500);
+}
+
+// Every picture the job ever uploaded has carried this file name.
+const OWN_PICTURE = /^homedash-tv-/i;
+// The sweep is skipped when less time than this is left in the run.
+const SWEEP_MIN_MS = 6 * 1000;
+// The retired album is read up to 5,000 pictures deep (100 a page): years of
+// pictures if nobody ever empties it.
+const RETIRED_PAGES = 50;
+
+async function newRetiredAlbum(accessToken, now) {
+  return { ...(await createAlbum(accessToken, retiredAlbumTitle())), createdAt: now.toISOString() };
+}
+
+// Puts pictures just taken out of the TV album into the retired album, made
+// the first time it is needed and again if it was deleted (deleting an album
+// in Google Photos keeps its pictures, so the sweep then runs again).
+async function retire(retired, accessToken, ids, now) {
+  if (!ids.length) return { retired, moved: 0 };
+  let next = { ...retired };
+  try {
+    if (!next.album?.id) next.album = await newRetiredAlbum(accessToken, now);
+    try {
+      await addToAlbum(accessToken, next.album.id, ids);
+    } catch (error) {
+      if (!(error instanceof GoogleError) || ![400, 403, 404].includes(error.status) || await getAlbum(accessToken, next.album.id)) throw error;
+      next = { album: await newRetiredAlbum(accessToken, now), sweptAt: null };
+      await addToAlbum(accessToken, next.album.id, ids);
+    }
+    return { retired: next, moved: ids.length };
+  } catch (error) {
+    if (error?.reconnect) throw error;
+    console.warn('TV could not move old pictures to the retired album:', error);
+    return { retired: { ...next, sweptAt: null }, moved: 0 };
+  }
+}
+
+// Google hands back an earlier picture for the very same bytes and puts it
+// back in the TV album. One that had been retired is taken out of the retired
+// album again, so emptying that album never takes a slide off the TV.
+async function unretire(retired, accessToken, ids) {
+  if (!ids.length || !retired.album?.id) return 0;
+  try {
+    const there = new Set((await albumItems(accessToken, retired.album.id, { maxPages: RETIRED_PAGES })).map(item => item.id));
+    const back = ids.filter(id => there.has(id));
+    if (back.length) await removeFromAlbum(accessToken, retired.album.id, back);
+    return back.length;
+  } catch (error) {
+    if (error?.reconnect) throw error;
+    console.warn('TV could not take a picture back out of the retired album:', error);
+    return 0;
+  }
+}
+
+// Gathers the job's pictures that are in neither album into the retired one:
+// everything taken out before the retired album existed, and whatever a
+// failed move left loose. Runs once, and again after a failed move or a
+// deleted album. Stops when the run's time is up and finishes on a later run.
+async function sweepLoose(retired, accessToken, { inUse, startedAt, deadline, now }) {
+  if (retired.sweptAt || Date.now() > deadline - SWEEP_MIN_MS) return { retired, moved: 0 };
+  try {
+    let inRetired = new Set();
+    let next = retired;
+    if (next.album?.id) {
+      try {
+        inRetired = new Set((await albumItems(accessToken, next.album.id, { maxPages: RETIRED_PAGES })).map(item => item.id));
+      } catch (error) {
+        if (!(error instanceof GoogleError) || ![400, 403, 404].includes(error.status) || await getAlbum(accessToken, next.album.id)) throw error;
+        next = { ...next, album: null };
+      }
+    }
+    const loose = [];
+    let pageToken = '';
+    let complete = false;
+    do {
+      if (Date.now() > deadline - SWEEP_MIN_MS / 2) break;
+      const page = await appMediaItems(accessToken, pageToken);
+      for (const item of page.items) {
+        if (OWN_PICTURE.test(item.filename) && !inUse.has(item.id) && !inRetired.has(item.id) && !justCreated(item, startedAt)) loose.push(item.id);
+      }
+      pageToken = page.nextPageToken;
+      complete = !pageToken;
+    } while (pageToken);
+    const result = await retire(next, accessToken, loose, now);
+    const failed = loose.length > 0 && result.moved === 0;
+    return { retired: complete && !failed ? { ...result.retired, sweptAt: now.toISOString() } : result.retired, moved: result.moved };
+  } catch (error) {
+    if (error?.reconnect) throw error;
+    console.warn('TV could not gather the old pictures into the retired album:', error);
+    return { retired, moved: 0 };
+  }
 }
 
 // Language and weeks ahead, as picked in the wall's Q panel (stored in the
@@ -189,7 +297,8 @@ async function removeExpired(state, accessToken, now) {
   const ids = expired.map(([, slide]) => slide.id).filter(id => present.has(id) && !liveIds.has(id));
   if (ids.length) await removeFromAlbum(accessToken, state.album.id, ids);
   for (const [key] of expired) delete slides[key];
-  return { slides, removed: ids.length };
+  const { retired, moved } = await retire(state.retired || {}, accessToken, ids, now);
+  return { slides, removed: ids.length, retired, retiredMoved: moved };
 }
 
 // The full pass: plan, reconcile with the album, upload what changed, take
@@ -243,6 +352,8 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
   const current = {};
   const taken = new Set();
   let adopted = 0;
+  // Pictures taken into use again: one of them may sit in the retired album.
+  const backInUse = [];
   if (!rebuild) {
     for (const slide of plan) {
       const mine = known[slide.key];
@@ -255,6 +366,7 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
         ? { ...record, ...slideRecord(slide) }
         : { id: item.id, ...slideRecord(slide), uploadedAt: item.creationTime || now.toISOString() };
       if (!record || mine?.id !== item.id) adopted += 1;
+      if (!record) backInUse.push(item.id);
     }
   }
   const toUpload = plan.filter(slide => !current[slide.key]);
@@ -295,6 +407,8 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
         afterId: before ? anchor(before) : '',
         deadline
       });
+      // Google handed back an earlier picture for the very same bytes.
+      if (item.creationTime && Date.parse(item.creationTime) < startedAt - STRAY_GRACE_MS) backInUse.push(item.id);
       current[slide.key] = {
         id: item.id,
         ...slideRecord(slide),
@@ -344,17 +458,35 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
     .filter(item => !keepIds.has(item.id) && (knownById.has(item.id) || !justCreated(item, startedAt)))
     .map(item => item.id);
   let removed = 0;
+  // A new TV album leaves the old one's pictures loose: gather them too.
+  let retired = albumRecreated ? { ...(state.retired || {}), sweptAt: null } : state.retired || {};
   if (removable.length) {
     try {
       removed = await removeFromAlbum(accessToken, album.id, removable);
     } catch (error) {
       if (error?.reconnect) throw error;
       // The new pictures are recorded all the same, so the next run knows the
-      // old ones for what they are and takes them out.
+      // old ones for what they are and takes them out. Any that did go are
+      // loose until the sweep gathers them.
       problem = problem || error;
       pending = true;
+      retired = { ...retired, sweptAt: null };
     }
   }
+
+  // What left the TV album goes to the retired album; a picture taken into
+  // use again comes out of it; then, once, everything loose in the library.
+  let retiredMoved = 0;
+  if (removed) {
+    const result = await retire(retired, accessToken, removable, now);
+    retired = result.retired;
+    retiredMoved += result.moved;
+  }
+  await unretire(retired, accessToken, backInUse);
+  const inUse = new Set([...afterIds, ...keepIds]);
+  const swept = await sweepLoose(retired, accessToken, { inUse, startedAt, deadline, now });
+  retired = swept.retired;
+  retiredMoved += swept.moved;
 
   return {
     album,
@@ -365,6 +497,8 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
     uploaded: uploaded.length - notConfirmed.length,
     adopted,
     removed,
+    retired,
+    retiredMoved,
     notConfirmed: notConfirmed.length,
     photosMissing: plan.filter(slide => current[slide.key]?.hash === slide.hash && current[slide.key].photoMissing).length,
     planned: plan.length,
@@ -411,9 +545,9 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
     const accessToken = await accessTokenFrom(openSecret(state.google.refreshToken));
 
     if (expiredOnly && state.album?.id) {
-      const { slides, removed } = await removeExpired(state, accessToken, now);
-      await writeTvState({ ...state, slides, lastError: null, lastRun: { at: now.toISOString(), trigger, reason, uploaded: 0, removed, ms: Date.now() - startedAt } });
-      return { ok: true, reason, uploaded: 0, removed, slides: Object.keys(slides).length };
+      const { slides, removed, retired, retiredMoved } = await removeExpired(state, accessToken, now);
+      await writeTvState({ ...state, slides, retired, lastError: null, lastRun: { at: now.toISOString(), trigger, reason, uploaded: 0, removed, retired: retiredMoved, ms: Date.now() - startedAt } });
+      return { ok: true, reason, uploaded: 0, removed, retired: retiredMoved, slides: Object.keys(slides).length };
     }
 
     const doc = await readEventsForTv();
@@ -434,10 +568,11 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
       album: result.album,
       albumRecreatedAt: result.albumRecreated ? now.toISOString() : state.albumRecreatedAt || null,
       slides: result.slides,
+      retired: result.retired,
       pending: result.pending || result.notConfirmed > 0,
       seen: { sourceVersion: doc.updatedAt, dateKey: todayKey, settings: settingsKey(state) },
       lastError,
-      lastRun: { at: now.toISOString(), trigger, reason, uploaded: result.uploaded, adopted: result.adopted, removed: result.removed, photosMissing: result.photosMissing, ms: Date.now() - startedAt }
+      lastRun: { at: now.toISOString(), trigger, reason, uploaded: result.uploaded, adopted: result.adopted, removed: result.removed, retired: result.retiredMoved, photosMissing: result.photosMissing, ms: Date.now() - startedAt }
     });
     if (result.problem) {
       console.warn('TV sync stopped part way:', result.problem);
@@ -451,6 +586,7 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
       removed: result.removed,
       slides: Object.keys(result.slides).length,
       planned: result.planned,
+      retired: result.retiredMoved,
       photosMissing: result.photosMissing,
       more: result.pending,
       remaining: result.remaining,

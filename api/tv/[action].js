@@ -136,6 +136,8 @@ async function status(req, res) {
     connected: Boolean(state.google?.refreshToken),
     connectedAt: state.google?.connectedAt || null,
     album: state.album ? { title: state.album.title, url: state.album.url, createdAt: state.album.createdAt } : null,
+    // Where pictures taken off the TV go: one album to empty in Google Photos.
+    retiredAlbum: state.retired?.album ? { title: state.retired.album.title, url: state.retired.album.url } : null,
     albumRecreatedAt: state.albumRecreatedAt || null,
     slides: publicSlides(state),
     plan: plan.map((slide, index) => ({

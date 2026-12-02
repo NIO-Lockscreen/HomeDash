@@ -5,7 +5,8 @@
 // its own snapshots in it and takes its own old ones out again. Taking a
 // snapshot out of the album does not delete it - the Library API has no way
 // to delete or trash anything - so old snapshots stay in the account's
-// library until somebody deletes them there.
+// library until somebody deletes them there. The job gathers them in a second
+// album of its own (the retired album), so that is one album to empty.
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
@@ -218,10 +219,10 @@ export async function uploadToAlbum(accessToken, { albumId, bytes, mimeType, fil
 
 // Every picture this app has in the album (the API only ever lists the app's
 // own), newest first, with the file name it was uploaded under.
-export async function albumItems(accessToken, albumId) {
+export async function albumItems(accessToken, albumId, { maxPages = 10 } = {}) {
   const items = [];
   let pageToken = '';
-  for (let page = 0; page < 10; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const result = await api(accessToken, '/mediaItems:search', {
       method: 'POST',
       body: { albumId, pageSize: 100, ...(pageToken ? { pageToken } : {}) }
@@ -244,4 +245,28 @@ export async function removeFromAlbum(accessToken, albumId, mediaItemIds) {
     });
   }
   return ids.length;
+}
+
+// Puts pictures this app made into an album this app made (the retired
+// album). Fifty at a time, Google's limit per call.
+export async function addToAlbum(accessToken, albumId, mediaItemIds) {
+  const ids = [...new Set(mediaItemIds.filter(Boolean))];
+  for (let index = 0; index < ids.length; index += 50) {
+    await api(accessToken, `/albums/${encodeURIComponent(albumId)}:batchAddMediaItems`, {
+      method: 'POST',
+      body: { mediaItemIds: ids.slice(index, index + 50) }
+    });
+  }
+  return ids.length;
+}
+
+// One page of every picture this app ever uploaded, in or out of an album:
+// { items, nextPageToken }. The API only lists the app's own pictures.
+export async function appMediaItems(accessToken, pageToken = '') {
+  const query = new URLSearchParams({ pageSize: '100', ...(pageToken ? { pageToken } : {}) });
+  const result = await api(accessToken, `/mediaItems?${query}`);
+  return {
+    items: (result?.mediaItems || []).map(item => ({ id: item.id, filename: item.filename || '', creationTime: item.mediaMetadata?.creationTime || '' })),
+    nextPageToken: result?.nextPageToken || ''
+  };
 }

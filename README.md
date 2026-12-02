@@ -1617,19 +1617,33 @@ which shows how far behind the TV is.
 - The album itself deleted: a new one is made on the next run; pick it again on
   the TV (`/tv.html` says so).
 
-### Old pictures stay in the Google Photos library
+### Old pictures go to the retired album
 
 **Taking a picture out of the album does not delete it.** Google's Library API
 has no way to delete or trash anything, so every replaced or finished picture
 stays in the account's library and counts against its storage (about 0.4–1 MB
-each, JPEG). Uploads only happen when a picture changes, which keeps this to a
-few a day.
+each, JPEG). Uploads only happen when a picture changes: today's overview once
+a day, and the pictures a changed task shows.
 
-To clean up, search Google Photos for **HomeDash TV**: every upload has that in
-its description. Anything uploaded more than **15 days** ago (with the default
-two weeks ahead; `TV_WEEKS` × 7 + 1 days in general) is no longer in the album
-and can be deleted. Deleting one that is still in the album takes it off the TV
-until the next change puts it back.
+So the job gathers them in a second album, **HomeDash TV – retired**, made the
+first time a picture leaves the TV:
+
+- Every picture taken out of **HomeDash TV** is put in the retired album.
+- Once, on the first full run with this version, every older HomeDash picture
+  loose in the library is gathered there too. The sweep runs again after a
+  move that failed, or when the retired album was deleted (deleting an album
+  keeps its pictures; a new retired album is made).
+- Google hands back the earlier picture for the very same bytes (a task edited
+  and then changed back). Such a picture is on the TV again, so it is taken out
+  of the retired album: emptying that album never takes a slide off the TV.
+
+**To clean up:** open *HomeDash TV – retired* in Google Photos, select all, and
+delete. `/tv.html` links it under *Old pictures*. Nothing in it is on the TV.
+Do not pick the retired album on the TV.
+
+No new permission is needed: the app adds its own pictures to its own album
+and lists its own pictures, which the three permissions given at **Connect**
+already cover.
 
 ### Keeping Vercel use down
 
@@ -1749,7 +1763,7 @@ At most 40 pictures are kept in the album.
 - `api/_tv-render.js`: the slide plan (`buildTvPlan`) and the drawing
   (`renderTvSlide`, satori + resvg, JPEG via jpeg-js). Bump
   `TV_LAYOUT_VERSION` after changing the look, so every picture is redrawn.
-- `api/_tv-job.js`: the daily sync (`runTvSync`).
+- `api/_tv-job.js`: the daily sync (`runTvSync`) and the retired album.
 - `api/_tv-google.js`: Google sign-in and the Photos Library calls.
 - `api/_tv-state.js`: the state file, the free CDN reads, token sealing.
 - `api/_tv-fonts.js`: Inter and Gelasio (a free face drawn to Georgia's

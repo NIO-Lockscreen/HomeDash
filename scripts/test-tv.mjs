@@ -60,6 +60,7 @@ mock.module('@vercel/blob', {
 
 // -------------------------------------------------------------- fake Google
 let photoSeq = 0;
+let albumSeq = 0;
 const albums = new Map();
 const library = new Map();
 const uploadTokens = new Map();
@@ -73,7 +74,9 @@ const google = {
   // The nth batchCreate from now answers 429.
   failUploadAt: 0,
   // Taking pictures out of the album keeps failing.
-  failRemove: false
+  failRemove: false,
+  // Pages of the whole library read (the retired album's sweep).
+  libraryReads: 0
 };
 function reveal() {
   for (const item of library.values()) item.hidden = false;
@@ -138,7 +141,7 @@ async function fakeFetch(input, init = {}) {
     const path = url.pathname.replace('/v1', '');
     const body = init.body && !(init.body instanceof Buffer) ? JSON.parse(init.body) : null;
     if (path === '/albums' && method === 'POST') {
-      const id = `album-${albums.size + 1}`;
+      const id = `album-${++albumSeq}`;
       albums.set(id, { id, title: body.album.title, items: [] });
       return json({ id, title: body.album.title, productUrl: `https://photos.google.com/album/${id}` });
     }
@@ -179,6 +182,30 @@ async function fakeFetch(input, init = {}) {
       if (!album) return json({ error: { code: 400, message: 'Invalid album' } }, 400);
       const listed = album.items.filter(id => !library.get(id).hidden);
       return json({ mediaItems: listed.map(id => ({ id, filename: library.get(id).filename, mediaMetadata: { creationTime: library.get(id).creationTime } })) });
+    }
+    const add = path.match(/^\/albums\/([^/:]+):batchAddMediaItems$/);
+    if (add) {
+      const album = albums.get(add[1]);
+      if (!album) return json({ error: { code: 400, message: 'Invalid album' } }, 400);
+      assert.ok(body.mediaItemIds.length <= 50, 'at most 50 a call');
+      for (const id of body.mediaItemIds) {
+        assert.ok(library.has(id), `adding ${id} that is not in the library`);
+        assert.ok(!album.items.includes(id), `adding ${id} that is already in ${album.title}`);
+      }
+      album.items.push(...body.mediaItemIds);
+      return json({});
+    }
+    if (path === '/mediaItems' && method === 'GET') {
+      // Every picture the app made, a page at a time.
+      google.libraryReads += 1;
+      const listed = [...library.values()].filter(item => !item.hidden);
+      const start = Number(url.searchParams.get('pageToken') || 0);
+      const size = Number(url.searchParams.get('pageSize') || 25);
+      const page = listed.slice(start, start + size);
+      return json({
+        mediaItems: page.map(item => ({ id: item.id, filename: item.filename, mediaMetadata: { creationTime: item.creationTime } })),
+        ...(start + size < listed.length ? { nextPageToken: String(start + size) } : {})
+      });
     }
     const remove = path.match(/^\/albums\/([^/:]+):batchRemoveMediaItems$/);
     if (remove) {
@@ -238,6 +265,10 @@ function saveEvents() {
 
 function album() {
   return [...albums.values()][0];
+}
+
+function retiredAlbum() {
+  return [...albums.values()].filter(item => item.title === 'HomeDash TV – retired').pop();
 }
 
 function count(prefix) {
@@ -675,4 +706,79 @@ test('a CMYK JPEG is drawn, not left as an empty frame', async () => {
   const i = (Math.round(decoded.height * 0.4) * decoded.width + Math.round(decoded.width * 0.9)) * 4;
   const [r, g, b] = decoded.data.slice(i, i + 3);
   assert.ok(r > 180 && g < 80 && b < 80, `the photo's red is drawn, got ${r},${g},${b}`);
+});
+
+// ------------------------------------------------------- the retired album
+// Google cannot delete a picture; every one taken off the TV is gathered in a
+// second album instead, so cleaning up is emptying that one album.
+
+function homedashPictures() {
+  return [...library.values()].filter(item => !item.hidden && item.filename.startsWith('homedash-tv-'));
+}
+
+// Every picture the job made is on the TV or in the retired album, never both.
+function assertGathered() {
+  for (const item of homedashPictures()) {
+    const onTv = album().items.includes(item.id);
+    const retired = Boolean(retiredAlbum()?.items.includes(item.id));
+    assert.ok(onTv !== retired, `${item.description}: on the TV ${onTv}, retired ${retired}`);
+  }
+}
+
+test('a picture taken off the TV goes to the retired album; one Google hands back comes out again', async () => {
+  const key = 'event:late:2026-11-29:16:00';
+  const first = slideFor(key).id;
+  events = events.map(event => event.id === 'late' ? { ...event, title: 'Bilde (flyttet)' } : event);
+  saveEvents();
+  const moved = await runTvSync(at(oslo(27, 16)));
+  assert.ok(moved.ok, moved.error);
+  assert.ok(moved.retired >= 1, `retired ${moved.retired}`);
+  assert.ok(!album().items.includes(first));
+  assert.ok(retiredAlbum().items.includes(first), 'the old picture is in the retired album');
+  const status = JSON.parse((await call('GET', '/api/tv/status?light=1', { 'x-admin-pin': '1234' })).body);
+  assert.equal(status.retiredAlbum.title, 'HomeDash TV – retired');
+
+  // Back to the old title: the very same picture, which Google hands back
+  // and puts on the TV again. It must leave the retired album, or emptying
+  // that would take it off the TV.
+  ageLibrary(10 * 60 * 1000);
+  events = events.map(event => event.id === 'late' ? { ...event, title: 'Bilde' } : event);
+  saveEvents();
+  const back = await runTvSync(at(oslo(27, 16, 5)));
+  assert.ok(back.ok, back.error);
+  assert.equal(slideFor(key).id, first, 'Google handed back the earlier picture');
+  assert.ok(album().items.includes(first));
+  assert.ok(!retiredAlbum().items.includes(first), 'and it left the retired album');
+});
+
+test('pictures already loose in the library are gathered into the retired album, once', async () => {
+  // As before the retired album: old pictures loose in the library.
+  retiredAlbum().items = [];
+  const state = JSON.parse(blobs.get('home-organizer/tv/state.json').text);
+  state.retired = { ...state.retired, sweptAt: null };
+  storeBlob('home-organizer/tv/state.json', JSON.stringify(state));
+  ageLibrary(10 * 60 * 1000);
+  const loose = homedashPictures().filter(item => !album().items.includes(item.id)).length;
+  assert.ok(loose > 5, `${loose} loose pictures to gather`);
+  const result = await runTvSync({ ...at(oslo(27, 17)), force: true });
+  assert.ok(result.ok, result.error);
+  assert.equal(result.retired, loose);
+  assertGathered();
+  assert.ok(slideFor('overview') && JSON.parse(blobs.get('home-organizer/tv/state.json').text).retired.sweptAt, 'swept');
+
+  const reads = google.libraryReads;
+  await runTvSync({ ...at(oslo(27, 17, 5)), force: true });
+  assert.equal(google.libraryReads, reads, 'the library is read once, not on every run');
+});
+
+test('a deleted retired album is made again, and gathers what the old one held', async () => {
+  const gone = retiredAlbum().id;
+  albums.delete(gone);
+  ageLibrary(10 * 60 * 1000);
+  events = events.map(event => event.id === 'late' ? { ...event, title: 'Bilde igjen' } : event);
+  saveEvents();
+  const result = await runTvSync(at(oslo(27, 18)));
+  assert.ok(result.ok, result.error);
+  assert.ok(retiredAlbum() && retiredAlbum().id !== gone, 'a new retired album');
+  assertGathered();
 });

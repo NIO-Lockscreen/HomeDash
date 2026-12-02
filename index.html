@@ -15757,7 +15757,8 @@
           problem = true;
         } else {
           const run = status.lastRun ? ` · checked ${tvWhen(status.lastRun.at)}` : '';
-          text = `${status.slides.length} pictures in the album${status.pending ? ', more on the way' : ''}${run}. Updated once a day, after midnight.`;
+          const old = status.retiredAlbum ? ` Old pictures go to “${status.retiredAlbum.title}” in Google Photos; empty it there now and then.` : '';
+          text = `${status.slides.length} pictures in the album${status.pending ? ', more on the way' : ''}${run}. Updated once a day, after midnight.${old}`;
         }
       }
       els.tvStatus.textContent = text;
