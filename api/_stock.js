@@ -57,7 +57,8 @@ export function cleanStockScope(value) {
   return String(value || '').trim().toLowerCase() === 'work' ? 'work' : 'family';
 }
 
-// The library a task takes its pictures from: its own calendar's.
+// The library a task takes its pictures from: its own calendar's. A task on
+// both calendars takes the family's.
 export function taskStockScope(event) {
   return cleanStockScope(event?.scope);
 }

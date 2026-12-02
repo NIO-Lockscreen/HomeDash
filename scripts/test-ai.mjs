@@ -20,7 +20,9 @@ import {
   overviewJson,
   helpLines,
   cleanRepeat,
-  namesSofia
+  namesSofia,
+  eventScope,
+  describeTask
 } from '../api/_ai-calendar.js';
 
 const TZ = 'Europe/Oslo';
@@ -131,6 +133,30 @@ test('repeating tasks are expanded in local time, across daylight saving', () =>
   };
   assert.deepEqual(leapIn('2027-01-01', '2027-12-31'), []);
   assert.deepEqual(leapIn('2028-01-01', '2028-12-31'), ['2028-02-29 12:00']);
+});
+
+test('a task on both calendars is read with either one', () => {
+  const events = [
+    { id: 'fam', title: 'Middag', start: '2026-12-05T17:00:00.000Z', scope: 'family' },
+    { id: 'job', title: 'Standup', start: '2026-12-05T08:00:00.000Z', scope: 'work' },
+    { id: 'both', title: 'Julebord', start: '2026-12-05T18:00:00.000Z', scope: 'both' }
+  ];
+  const now = new Date('2026-12-05T06:00:00Z');
+  const range = readRange({ from: '2026-12-05', to: '2026-12-05' }, now, TZ);
+  const ids = scope => expandOccurrences(events, range.start, range.end, { timeZone: TZ, scope }).map(o => o.id).sort();
+  assert.deepEqual(ids('family'), ['both', 'fam']);
+  assert.deepEqual(ids('work'), ['both', 'job']);
+  assert.deepEqual(ids('all'), ['both', 'fam', 'job']);
+  assert.equal(eventScope({ scope: 'both' }), 'both');
+  assert.equal(eventScope({ scope: 'school' }), 'family');
+  assert.equal(taskFromInput({ title: 'Julebord', start: '2026-12-05T19:00', scope: 'Both' }, TZ).event.scope, 'both');
+  assert.match(describeTask({ title: 'Julebord', start: '2026-12-05T18:00:00.000Z', scope: 'both' }, TZ), /\(family \+ work\)/);
+  const text = overviewText({
+    occurrences: expandOccurrences(events, range.start, range.end, { timeZone: TZ }),
+    sofia: sofiaDays(null, range), range, scope: 'all', now, timeZone: TZ,
+    link: { base: 'https://home.example/api/ai', key: 'k'.repeat(20), canWrite: false }
+  });
+  assert.match(text, /19:00 Julebord \[family \+ work\]/);
 });
 
 test('Sofia is named as the wall names her', () => {

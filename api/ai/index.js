@@ -467,7 +467,7 @@ const WRITE_TOOLS = [
         location: { type: 'string', maxLength: 90 },
         note: { type: 'string', maxLength: 300 },
         repeat: { type: 'string', enum: ['none', 'weekly', 'biweekly', 'yearly'], description: 'Default none.' },
-        scope: { type: 'string', enum: ['family', 'work'], description: 'Which calendar. Default family.' },
+        scope: { type: 'string', enum: ['family', 'work', 'both'], description: 'Which calendar: family, work, or both (shows on both). Default family.' },
         image_url: { type: 'string', description: 'A public link to a JPEG, PNG, WebP or GIF picture (up to 4 MB) for the event.' },
         image_base64: { type: 'string', description: 'The picture itself as base64 or a data: URI, instead of image_url.' }
       }
@@ -497,7 +497,7 @@ function mcpInstructions(level) {
     "Use get_calendar to see events (each has an id) and get_sofia_days for the days Sofia stays here.",
     `Times are local ${organizerTimeZone()} time.`,
     level === 'write'
-      ? 'add_event adds an event (family calendar unless scope is work) and set_event_picture gives one a picture from a public image link.'
+      ? 'add_event adds an event (family calendar unless scope is work or both) and set_event_picture gives one a picture from a public image link.'
       : 'This key can only read.'
   ].join(' ');
 }

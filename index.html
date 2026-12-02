@@ -1499,9 +1499,9 @@
     }
     .hero-back-actions .tiny-btn { touch-action: manipulation; cursor: pointer; }
 
-    /* The screen's mode, switched from the back of the big card: the same
-       three modes W steps through. It sits in the kicker's row, so the back
-       keeps its grid rows. */
+    /* Which calendar the task is on (Family / Work / Both), switched from the
+       back of the big card. It sits in the kicker's row, so the back keeps its
+       grid rows. */
     .hero-back-head {
       display: flex;
       align-items: center;
@@ -1509,7 +1509,7 @@
       gap: 10px 16px;
       flex-wrap: wrap;
     }
-    .hero-mode-toggle {
+    .hero-scope-toggle {
       display: inline-flex;
       gap: 2px;
       padding: 3px;
@@ -1519,7 +1519,7 @@
       position: relative;
       z-index: 6;
     }
-    .hero-mode-btn {
+    .hero-scope-btn {
       appearance: none;
       border: 0;
       border-radius: 999px;
@@ -1535,11 +1535,11 @@
       touch-action: manipulation;
       transition: background-color .2s ease, color .2s ease;
     }
-    .hero-mode-btn.is-on { background: rgba(47,43,39,.9); color: white; }
-    .hero-mode-btn.is-on[data-hero-mode="work"],
-    .hero-mode-btn.is-on[data-hero-mode="both"] { background: var(--work); }
-    .event-hero.is-flipped .hero-mode-toggle,
-    .event-hero.is-flipped .hero-mode-toggle * {
+    .hero-scope-btn.is-on { background: rgba(47,43,39,.9); color: white; }
+    .hero-scope-btn.is-on[data-hero-scope="work"] { background: var(--work); }
+    .hero-scope-btn.is-on[data-hero-scope="both"] { background: linear-gradient(90deg, var(--work), #c87f4e); }
+    .event-hero.is-flipped .hero-scope-toggle,
+    .event-hero.is-flipped .hero-scope-toggle * {
       transform: translateZ(2px);
       -webkit-transform: translateZ(2px);
     }
@@ -6442,6 +6442,7 @@
           <div id="scopeSeg" class="scope-seg" role="group" aria-label="Calendar">
             <button type="button" data-scope="family">Family</button>
             <button type="button" data-scope="work">Work</button>
+            <button type="button" data-scope="both">Both</button>
           </div>
         </div>
 
@@ -9391,7 +9392,7 @@
         els.heroBack.innerHTML = `
           <div class="hero-back-head">
             <div class="selected-event-kicker">Task details</div>
-            ${heroModeToggleHtml()}
+            ${heroScopeToggleHtml(event)}
           </div>
           <h2 class="hero-back-title">${htmlEscape(event.title)}</h2>
           <div class="hero-back-detail">${htmlEscape(eventDetailsText(event))}</div>
@@ -18032,7 +18033,7 @@ Cancel = choose whether to delete the whole series.`);
                 : keptBorrowMarks),
             ...stockMarks,
             imageUrl: stockFill ? stockFill.image.imageUrl : borrowed ? borrowed.image.imageUrl : imageUrl,
-            scope: document.getElementById('scopeInput')?.value === 'work' ? 'work' : 'family',
+            scope: eventScope({ scope: document.getElementById('scopeInput')?.value }),
             featured: els.featuredInput.checked
           };
           const saved = await saveEvent(payload);
@@ -18140,18 +18141,17 @@ Cancel = choose whether to delete the whole series.`);
       const editButton = event.target.closest?.('[data-hero-edit]');
       const deleteButton = event.target.closest?.('[data-hero-delete-instance]');
       const closeButton = event.target.closest?.('[data-hero-close]');
-      const modeButton = event.target.closest?.('[data-hero-mode]');
-      if (!completeButton && !editButton && !deleteButton && !closeButton && !modeButton) return false;
+      const scopeButton = event.target.closest?.('[data-hero-scope]');
+      if (!completeButton && !editButton && !deleteButton && !closeButton && !scopeButton) return false;
 
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation?.();
 
       try {
-        // A new mode redraws the screen for it, which turns the card back
-        // over to show that mode's task.
-        if (modeButton) {
-          setScreenMode(modeButton.dataset.heroMode);
+        if (scopeButton) {
+          if (!ensureDisplayActionPin()) return true;
+          await setTaskScope(scopeButton.dataset.heroScopeId, scopeButton.dataset.heroScope);
           return true;
         }
 
@@ -21770,12 +21770,20 @@ Cancel = choose whether to delete the whole series.`);
       try { return localStorage.getItem(WORK_MODE_UNLOCKED_KEY) === '1'; } catch { return false; }
     }
 
+    // 'family', 'work' or 'both' (on both calendars). A task without one is
+    // family. Notes are never 'both'; they pass through here as family or work.
+    const EVENT_SCOPES = [['family', 'Family'], ['work', 'Work'], ['both', 'Both']];
+
     function eventScope(event) {
-      return String(event?.scope || '') === 'work' ? 'work' : 'family';
+      const scope = String(event?.scope || '');
+      return scope === 'work' || scope === 'both' ? scope : 'family';
     }
 
+    // Family mode shows family and both; work mode work and both, and with the
+    // family calendar shown everything.
     function eventScopeVisible(event) {
       const scope = eventScope(event);
+      if (scope === 'both') return true;
       if (!workMode.on) return scope === 'family';
       return scope === 'work' || workMode.showFamily;
     }
@@ -21811,25 +21819,28 @@ Cancel = choose whether to delete the whole series.`);
       applyWorkModeChrome();
     }
 
-    // The three modes by name: 'family', 'work' (work only) and 'both' (work
-    // with the family calendar shown).
-    const SCREEN_MODES = [['family', 'Family'], ['work', 'Work'], ['both', 'Both']];
-
-    function currentScreenMode() {
-      if (!workMode.on) return 'family';
-      return workMode.showFamily ? 'both' : 'work';
+    // The Family / Work / Both switch on the back of the big task card: which
+    // calendar this task is on, lit for the task's own. (The screen's mode is
+    // switched with W, the Q panel or the Work pill, not here.)
+    function heroScopeToggleHtml(event) {
+      const current = eventScope(event);
+      const id = htmlEscape(event._sourceId || event.id);
+      return `<div class="hero-scope-toggle" role="group" aria-label="Calendar this task is on">${EVENT_SCOPES.map(([scope, label]) => `<button type="button" class="hero-scope-btn${scope === current ? ' is-on' : ''}" data-hero-scope="${scope}" data-hero-scope-id="${id}" aria-pressed="${scope === current}">${label}</button>`).join('')}</div>`;
     }
 
-    function setScreenMode(mode) {
-      if (!SCREEN_MODES.some(([name]) => name === mode) || mode === currentScreenMode()) return;
-      if (mode === 'family') setWorkMode(false);
-      else setWorkMode(true, mode === 'both');
-    }
-
-    // The Family / Work / Both switch on the back of the big task card.
-    function heroModeToggleHtml() {
-      const current = currentScreenMode();
-      return `<div class="hero-mode-toggle" role="group" aria-label="Calendar shown on this screen">${SCREEN_MODES.map(([mode, label]) => `<button type="button" class="hero-mode-btn${mode === current ? ' is-on' : ''}" data-hero-mode="${mode}" aria-pressed="${mode === current}">${label}</button>`).join('')}</div>`;
+    // Moves a task (the whole series, for a repeating one) to another calendar.
+    async function setTaskScope(sourceId, scope) {
+      const source = getSourceEvent(sourceId);
+      if (!source) throw new Error('Task not found.');
+      if (!EVENT_SCOPES.some(([name]) => name === scope) || eventScope(source) === scope) return false;
+      // A task this screen's mode no longer shows leaves the big card, so the
+      // card turns back over to whichever task takes its place.
+      if (!eventScopeVisible({ scope })) state.heroEventFlipped = false;
+      await saveEvent({ ...source, scope });
+      const where = scope === 'both' ? 'both calendars' : `the ${scope} calendar`;
+      const hidden = eventScopeVisible({ scope }) ? '' : ` This screen is in ${workMode.on ? 'work' : 'family'} mode, so it no longer shows here.`;
+      setStatus(`“${source.title}” is on ${where}.${hidden}`);
+      return true;
     }
 
     // W on a keyboard steps this screen round its three modes: Family, Work,
@@ -21956,16 +21967,16 @@ Cancel = choose whether to delete the whole series.`);
       target.addEventListener('contextmenu', event => event.preventDefault());
     }
 
-    // The Family / Work choice in the task editor. Only offered on a device
-    // where work mode has been switched on at least once, or for a task that is
-    // already work, so it never puzzles anybody else.
+    // The Family / Work / Both choice in the task editor. Only offered on a
+    // device where work mode has been switched on at least once, or for a task
+    // that is already on the work calendar, so it never puzzles anybody else.
     function renderScopeField(forcedScope) {
       const field = document.getElementById('scopeField');
       const input = document.getElementById('scopeInput');
       if (!field || !input) return;
-      if (forcedScope) input.value = forcedScope === 'work' ? 'work' : 'family';
-      const scope = input.value === 'work' ? 'work' : 'family';
-      field.classList.toggle('hidden', !(workModeUnlocked() || workMode.on || scope === 'work'));
+      if (forcedScope) input.value = eventScope({ scope: forcedScope });
+      const scope = eventScope({ scope: input.value });
+      field.classList.toggle('hidden', !(workModeUnlocked() || workMode.on || scope !== 'family'));
       field.querySelectorAll('[data-scope]').forEach(button => {
         button.classList.toggle('is-on', button.dataset.scope === scope);
         button.setAttribute('aria-pressed', button.dataset.scope === scope ? 'true' : 'false');
@@ -24182,7 +24193,7 @@ Cancel = choose whether to delete the whole series.`);
         handleHeroBackActionClick(event);
       }, true);
       document.addEventListener('pointerdown', event => {
-        if (event.target.closest?.('[data-hero-complete], [data-hero-edit], [data-hero-delete-instance], [data-hero-close], [data-hero-mode], [data-display-add-email-reminders], [data-display-email-recipient]')) {
+        if (event.target.closest?.('[data-hero-complete], [data-hero-edit], [data-hero-delete-instance], [data-hero-close], [data-hero-scope], [data-display-add-email-reminders], [data-display-email-recipient]')) {
           event.stopPropagation();
         }
       }, true);

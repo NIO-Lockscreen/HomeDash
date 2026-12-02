@@ -837,10 +837,9 @@ them **Family calendar: hidden / shown**.
   opening the panel: **Family → Work → Both** (work with the family calendar
   shown) → Family. Like Q, it does nothing while typing in a field or while the
   phone is up on the wall.
-- **The back of the big task card** (tap the big photo to turn it over) has
-  **Family / Work / Both** in its top right corner, with the screen's mode lit.
-  One tap switches the wall, no keyboard or hold needed; the screen redraws for
-  the new mode, which turns the card back over to show that mode's task.
+- The **Family / Work / Both** switch on the back of the big task card is *not*
+  the screen's mode: it is which calendar that task is on (see *Which tasks are
+  work*).
 
 The choice survives reloads and the five-minute idle reset. It is saved twice,
 in `localStorage` and in a `homedash_mode` cookie (`work`, `family`, with
@@ -876,21 +875,33 @@ in family mode; nothing in the page can survive that.
 
 ### Which tasks are work
 
-A task has a `scope`: `family` or `work`. A task made on a screen in work mode is
-a work task. The editor shows a **Calendar: Family / Work** choice, but only on a
-device where work mode has been switched on at least once, or for a task that is
-already work, so it never puzzles anybody else. Older pages and changes queued
-before this existed send no scope; the server then keeps the stored one, and a
-task without one is family.
+A task has a `scope`: `family`, `work` or `both`. A task made on a screen in
+work mode is a work task, any other a family task. **Both** puts it on the
+family and the work calendar: it shows on a screen in family mode and on one in
+work mode, with or without the family calendar shown.
 
+- **The back of the big task card** (tap the big photo to turn it over) has
+  **Family / Work / Both** in its top right corner, with the task's own calendar
+  lit. One tap moves the task (the whole series, for a repeating one); it asks
+  for the admin PIN if this screen has none saved. A task the screen's mode no
+  longer shows leaves the big card, and the card turns back over.
+- The editor shows the same **Calendar: Family / Work / Both** choice, but only
+  on a device where work mode has been switched on at least once, or for a task
+  that is already on the work calendar, so it never puzzles anybody else.
+- Older pages and changes queued before scopes existed send no scope; the server
+  then keeps the stored one, and a task without one is family.
+- A task on both calendars is marked *Work* nowhere: it belongs to the family
+  as much as to work. It takes its stock picture from the family's library.
 - The **weekly Sunday email** and the **end-of-day new tasks** email are the
-  family's digests and leave work tasks out. A work task's own email reminder,
-  which somebody switched on for it, is still sent.
+  family's digests and leave work tasks out (tasks on both calendars are in).
+  A work task's own email reminder, which somebody switched on for it, is still
+  sent.
 - **Widgets get the family only.** `/api/events` is public to read, and other
   sites show what it hands out: the car lockscreen and the Mac desktop widget.
-  A plain read is the family's view, with no work tasks, no work-only to-dos
-  (*both* to-dos stay) and no work notes. HomeDash's own pages read `/api/events?scope=all` and
-  filter by each screen's mode, so a widget never needs changing for this.
+  A plain read is the family's view, with no work tasks (tasks on both
+  calendars stay), no work-only to-dos (*both* to-dos stay) and no work notes.
+  HomeDash's own pages read `/api/events?scope=all` and filter by each screen's
+  mode, so a widget never needs changing for this.
 - Work mode is still *hidden*, not secret: anybody who adds `?scope=all` gets
   every task.
 - A wall page that was open before this deploy shows work tasks as family ones
@@ -932,7 +943,8 @@ are Sofia's days say so. With the write key it ends with how to add.
 
 - **Range**: today and the next 30 days. `from=2027-01-01`, `to=2027-01-31`,
   or `days=90` (up to 400).
-- **Calendar**: both, each work event marked. `scope=family` or `scope=work`.
+- **Calendar**: both, each work event marked (*work*, or *family + work* for one
+  on both). `scope=family` or `scope=work`; tasks on both calendars are in either.
 - **JSON**: `format=json`.
 
 Repeating tasks are expanded into the dates they fall on, in Oslo time (a
@@ -957,7 +969,8 @@ or, for an AI that can only open links,
 
 - Only `title` and `start` are needed. Times without an offset are Oslo time;
   a date alone is put at 09:00 (the reply says so). `repeat` is `none`,
-  `weekly`, `biweekly` or `yearly`; `scope` is `family` (default) or `work`.
+  `weekly`, `biweekly` or `yearly`; `scope` is `family` (default), `work` or
+  `both`.
 - **The same add twice adds one task**: the same title (any case) at the same
   time on the same calendar answers *Already in the calendar* and changes
   nothing. A link opened twice, or a retried request, cannot double a task.

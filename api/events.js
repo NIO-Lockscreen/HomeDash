@@ -345,9 +345,9 @@ function cleanEvent(input, existing = {}, updatedAt = new Date().toISOString()) 
     imageStockWord: imageStockImageId ? imageStockWord : '',
     imageStockImageId,
     imageStockManual,
-    // Family or work. Only a screen in work mode shows work tasks. Older pages
-    // and changes queued on a phone before this existed send no scope, so the
-    // stored one is kept.
+    // Family, work or both. A screen in family mode shows family and both, a
+    // screen in work mode work and both. Older pages and changes queued on a
+    // phone before this existed send no scope, so the stored one is kept.
     scope: cleanEventScope(input.scope ?? existing.scope),
     featured: Boolean(input.featured ?? existing.featured),
     emailReminder,
@@ -356,7 +356,7 @@ function cleanEvent(input, existing = {}, updatedAt = new Date().toISOString()) 
   };
 }
 
-const EVENT_SCOPES = new Set(['family', 'work']);
+const EVENT_SCOPES = new Set(['family', 'work', 'both']);
 
 function cleanEventScope(value) {
   const scope = String(value || '').trim().toLowerCase();
@@ -829,7 +829,7 @@ function syncFields(document) {
 // The family's view of the store: what a plain read of /api/events hands out.
 // Other sites read it (the car lockscreen, the Mac desktop widget) and show
 // whatever comes back, so work tasks, work-only to-dos and work notes are left
-// out here. HomeDash's own pages ask for everything with ?scope=all and filter
+// out here. Tasks on both calendars are the family's too, so they stay. HomeDash's own pages ask for everything with ?scope=all and filter
 // by each screen's mode themselves.
 function familyView(fields, events) {
   const notFromWork = list => Object.fromEntries(Object.entries(list).filter(([, item]) => item.scope !== 'work'));
@@ -912,7 +912,8 @@ export default async function handler(req, res) {
         const releasesWrongKind = keepsStoredImage
           && isMismatchedBorrowedImage({ ...previousEvent, title: payload.title }, byId);
         // Which calendar the task is on after this save, and so which stock
-        // library it takes its pictures from: the family's or the work one.
+        // library it takes its pictures from: the family's or the work one (a
+        // task on both calendars takes the family's).
         const taskScope = cleanEventScope(payload.scope ?? previousEvent?.scope);
         // A stock picture of a word the title no longer names - "Tannlege"
         // retitled "Middag" - goes the same way, and so does one from the other

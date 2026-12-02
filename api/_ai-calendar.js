@@ -12,7 +12,7 @@ export const DEFAULT_TIME_ZONE = 'Europe/Oslo';
 export const DEFAULT_DAYS = 30;
 export const MAX_DAYS = 400;
 export const REPEATS = ['none', 'weekly', 'biweekly', 'yearly'];
-export const SCOPES = ['family', 'work'];
+export const SCOPES = ['family', 'work', 'both'];
 // A task with no time given is put at this hour.
 export const DATE_ONLY_HOUR = 9;
 // The same rule as SOFIA_NAME in index.html: the word Sofia, or Sofias /
@@ -111,8 +111,16 @@ export function cleanScope(value) {
   return SCOPES.includes(text) ? text : null;
 }
 
+// 'family', 'work' or 'both' (on both calendars). A task without one is family.
 export function eventScope(event) {
-  return String(event?.scope || '') === 'work' ? 'work' : 'family';
+  const scope = String(event?.scope || '');
+  return scope === 'work' || scope === 'both' ? scope : 'family';
+}
+
+// One calendar's tasks: its own and those on both.
+function onCalendar(event, scope) {
+  const own = eventScope(event);
+  return own === scope || own === 'both';
 }
 
 export function namesSofia(event) {
@@ -139,7 +147,7 @@ export function expandOccurrences(events, rangeStart, rangeEnd, { timeZone = org
   const to = rangeEnd.getTime();
   const out = [];
   const list = (Array.isArray(events) ? events : [])
-    .filter(event => scope === 'all' || eventScope(event) === scope);
+    .filter(event => scope === 'all' || onCalendar(event, scope));
 
   for (const event of list) {
     const start = parseDate(event?.start);
@@ -277,6 +285,7 @@ function occurrenceLine(o) {
   const time = o.endTime ? `${o.time}–${o.endDate && o.endDate !== o.date ? `${formatDay(o.endDate, false)} ` : ''}${o.endTime}` : o.time;
   const tags = [];
   if (o.scope === 'work') tags.push('work');
+  if (o.scope === 'both') tags.push('family + work');
   if (o.repeat !== 'none') tags.push({ weekly: 'repeats weekly', biweekly: 'repeats every other week', yearly: 'repeats yearly' }[o.repeat]);
   if (o.completed) tags.push('done');
   if (o.sofia) tags.push('Sofia');
@@ -287,7 +296,7 @@ function occurrenceLine(o) {
   return `${line} (id: ${o.id}${o.imageUrl ? ', has a picture' : ''})`;
 }
 
-const SCOPE_TEXT = { all: 'family and work tasks', family: 'family tasks only', work: 'work tasks only' };
+const SCOPE_TEXT = { all: 'family and work tasks', family: 'the family calendar only', work: 'the work calendar only' };
 
 // The read as text an AI (or a person) can take in at a glance. Markdown.
 export function overviewText({ occurrences, sofia, range, scope, now, timeZone, link }) {
@@ -341,7 +350,7 @@ export function helpLines({ base, key, canWrite }) {
     '## Using this link',
     '',
     `- Other days: add \`from\` and \`to\` (YYYY-MM-DD) or \`days\` (up to ${MAX_DAYS}). Example: ${at({ from: '2027-01-01', days: '14' })}`,
-    '- Only one calendar: `scope=family` or `scope=work` (default: both).',
+    '- Only one calendar: `scope=family` or `scope=work` (default: both). Tasks on both calendars show in either.',
     '- JSON instead of text: `format=json`.'
   ];
   if (!canWrite) {
@@ -356,10 +365,10 @@ export function helpLines({ base, key, canWrite }) {
     '',
     at({ action: 'add', title: 'Dentist', start: '2026-12-05T14:00', end: '2026-12-05T15:00', location: 'Storgata 3', image: 'https://example.com/photo.jpg' }),
     '',
-    'or by POSTing JSON to the same URL: {"title": "...", "start": "...", "end": "...", "location": "...", "note": "...", "repeat": "none|weekly|biweekly|yearly", "scope": "family|work", "imageUrl": "https://...", "imageBase64": "<base64 or data: URI>"}.',
+    'or by POSTing JSON to the same URL: {"title": "...", "start": "...", "end": "...", "location": "...", "note": "...", "repeat": "none|weekly|biweekly|yearly", "scope": "family|work|both", "imageUrl": "https://...", "imageBase64": "<base64 or data: URI>"}.',
     '',
     `- \`start\`/\`end\` without an offset are local ${organizerTimeZone()} time. A date alone is put at ${String(DATE_ONLY_HOUR).padStart(2, '0')}:00.`,
-    '- Only `title` and `start` are needed. `scope` defaults to family. Adding the same title at the same time again changes nothing.',
+    '- Only `title` and `start` are needed. `scope` defaults to family; `both` puts it on the family and the work calendar. Adding the same title at the same time again changes nothing.',
     '- Pictures: JPEG, PNG, WebP or GIF up to 4 MB, from a public URL (`image`/`imageUrl`) or as base64 (`imageBase64`, POST only). A task without one may get a stock picture by its title.',
     `- A picture for a task already there: ${at({ action: 'picture', id: '<id>', image: 'https://example.com/photo.jpg' })} (or POST {"action": "picture", "id": "...", "imageUrl": "..."}).`,
     '- MCP: this URL is also an MCP server (Streamable HTTP) with the tools get_calendar, get_sofia_days, add_event and set_event_picture.'
@@ -409,7 +418,7 @@ export function taskFromInput(input, timeZone = organizerTimeZone()) {
   const repeat = cleanRepeat(source.repeat);
   if (!repeat) throw bad('`repeat` must be none, weekly, biweekly or yearly.');
   const scope = cleanScope(source.scope);
-  if (!scope) throw bad('`scope` must be family or work.');
+  if (!scope) throw bad('`scope` must be family, work or both.');
   const location = oneLine(source.location);
   const note = String(source.note ?? '').trim();
   if (location.length > 90) notes.push('The location was cut to 90 characters.');
@@ -447,6 +456,6 @@ export function describeTask(event, timeZone = organizerTimeZone()) {
   const span = end ? `${time}–${String(end.hour).padStart(2, '0')}:${String(end.minute).padStart(2, '0')}` : time;
   const bits = [`${oneLine(event.title)}, ${formatDay(dateKeyIn(start, timeZone))} ${span}`];
   if (event.location) bits.push(`@ ${oneLine(event.location)}`);
-  bits.push(`(${eventScope(event)}${event.repeat && event.repeat !== 'none' ? `, repeats ${event.repeat}` : ''})`);
+  bits.push(`(${eventScope(event) === 'both' ? 'family + work' : eventScope(event)}${event.repeat && event.repeat !== 'none' ? `, repeats ${event.repeat}` : ''})`);
   return bits.join(' ');
 }

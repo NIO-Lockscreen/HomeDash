@@ -191,6 +191,31 @@ test('the read shows the tasks and Sofia, as text and as JSON', async () => {
   assert.match(writer.text, /https:\/\/home\.example\/api\/ai\?key=w{24}&action=add&title=Dentist/);
 });
 
+test('a task on both calendars is stored as both and read with either', async () => {
+  const date = in3Days();
+  const res = await call('POST', { key: WRITE_KEY }, { body: { title: 'Julebord', start: `${date}T19:00`, scope: 'both' } });
+  assert.equal(res.status, 201, res.text);
+  assert.match(res.text, /\(family \+ work\)/);
+  assert.equal(storedEvents().find(e => e.title === 'Julebord').scope, 'both');
+  for (const scope of ['family', 'work']) {
+    const read = await call('GET', { key: READ_KEY, days: '7', scope, format: 'json' });
+    assert.ok(read.json.events.some(e => e.title === 'Julebord' && e.scope === 'both'), scope);
+  }
+
+  // The widgets' plain read is the family's view: the both task stays in it,
+  // a work task does not.
+  const { default: events } = await import('../api/events.js');
+  let raw = '';
+  const req = Readable.from([]);
+  req.method = 'GET';
+  req.url = '/api/events?fresh=1';
+  req.headers = { host: 'home.example' };
+  await events(req, { statusCode: 200, setHeader() {}, getHeader() {}, status(code) { this.statusCode = code; return this; }, json(body) { raw = JSON.stringify(body); }, end(chunk) { if (chunk) raw += String(chunk); } });
+  const titles = JSON.parse(raw).events.map(e => e.title);
+  assert.ok(titles.includes('Julebord'));
+  assert.ok(!titles.includes('Kino'));
+});
+
 test('the read key cannot write', async () => {
   const res = await call('GET', { key: READ_KEY, action: 'add', title: 'Nope', start: '2026-12-24T10:00' });
   assert.equal(res.status, 403);
