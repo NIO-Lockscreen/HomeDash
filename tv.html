@@ -212,7 +212,7 @@
       $('slideList').innerHTML = list.map(slide => `
         <li><button type="button" data-slide="${esc(slide.key)}" aria-pressed="${slide.key === selected}">
           <span>${esc(slide.kind === 'event' ? slide.title : slide.kind === 'week' ? `${slide.title} (overview)` : 'Today (overview)')}</span>
-          <span class="tag${slide.upToDate ? ' good' : ''}">${slide.upToDate ? 'on the TV' : 'not yet'}</span>
+          <span class="tag${slide.upToDate && !slide.photoMissing ? ' good' : ''}"${slide.photoMissing && slide.photoProblem ? ` title="${esc(slide.photoProblem)}"` : ''}>${slide.photoMissing ? 'on the TV, no photo' : slide.upToDate ? 'on the TV' : 'not yet'}</span>
         </button></li>`).join('') || `<li class="log">${esc(status.planError || 'Nothing planned.')}</li>`;
       if (!selected && list.length) preview(list[0].key);
     }
@@ -232,7 +232,8 @@
         $('previewImage').src = previewUrl;
         $('previewImage').hidden = false;
         $('previewNote').hidden = true;
-        $('previewLog').textContent = `${Math.round(blob.size / 1024)} KB JPEG, drawn in ${((performance.now() - started) / 1000).toFixed(1)} s. Nothing was uploaded.`;
+        const photoProblem = decodeURIComponent(response.headers.get('X-TV-Photo-Problem') || '');
+        $('previewLog').textContent = `${Math.round(blob.size / 1024)} KB JPEG, drawn in ${((performance.now() - started) / 1000).toFixed(1)} s. Nothing was uploaded.${photoProblem ? ` Drawn with the placeholder: ${photoProblem}.` : ''}`;
       } catch (error) {
         $('previewNote').textContent = error.message;
       }

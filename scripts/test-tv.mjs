@@ -521,3 +521,120 @@ test('the cron run needs the cron secret', async () => {
   const ok = await call('GET', '/api/tv/refresh', { authorization: 'Bearer cron-secret' });
   assert.equal(ok.status, 200);
 });
+
+// ------------------------------------------------------- photos that fail
+// A slide's hash says nothing about whether its photo could be drawn, so a
+// photo that failed once used to leave the placeholder on the TV for good.
+
+function slideFor(key) {
+  return JSON.parse(blobs.get('home-organizer/tv/state.json').text).slides[key];
+}
+
+// The endpoints plan from the clock; held at the test's own time.
+async function atClock(when, fn) {
+  mock.timers.enable({ apis: ['Date'], now: new Date(when) });
+  try {
+    return await fn();
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+function albumFiles(prefix) {
+  return album().items.map(id => library.get(id)).filter(item => item.description.startsWith(`HomeDash TV: ${prefix}`)).map(item => item.filename);
+}
+
+test('a photo that could not be fetched goes up as the placeholder, and is drawn in once it is there', async () => {
+  // Clear what the revoked connection left behind.
+  const cleared = await runTvSync({ ...at(oslo(27, 13)), force: true });
+  assert.ok(cleared.ok, cleared.error);
+
+  events = [...events, { id: 'late', title: 'Bilde', start: oslo(29, 16), repeat: 'none', imageUrl: 'https://test.local/late.jpg' }];
+  saveEvents();
+  const key = 'event:late:2026-11-29:16:00';
+  const first = await runTvSync(at(oslo(27, 13, 5)));
+  assert.ok(first.ok, first.error);
+  assert.equal(slideFor(key).photoMissing, true);
+  assert.equal(slideFor(key).photoProblem, 'the photo answered 404');
+  assert.deepEqual(albumFiles('Bilde').map(name => name.endsWith('-nophoto.jpg')), [true], 'named so no run takes it for the finished slide');
+
+  const status = await atClock(oslo(27, 13, 6), async () => JSON.parse((await call('GET', '/api/tv/status', { 'x-admin-pin': '1234' })).body));
+  assert.equal(status.slides.find(slide => slide.key === key).photoMissing, true);
+  const planned = status.plan.find(slide => slide.key === key);
+  assert.equal(planned.photoMissing, true);
+  assert.equal(planned.photoProblem, 'the photo answered 404');
+
+  // Still not there at the catch-up: drawn again, nothing uploaded.
+  let uploads = google.uploads;
+  const second = await runTvSync(at(oslo(27, 13, 10)));
+  assert.equal(second.reason, 'photo missing');
+  assert.equal(google.uploads, uploads, 'the same placeholder is not uploaded again');
+  assert.equal(slideFor(key).photoTries, 2);
+
+  // There now: the slide is drawn with it, and the placeholder picture goes.
+  photos['https://test.local/late.jpg'] = photo(5);
+  uploads = google.uploads;
+  const third = await runTvSync(at(oslo(27, 13, 15)));
+  assert.equal(third.reason, 'photo missing');
+  assert.ok(google.uploads > uploads);
+  assert.equal(slideFor(key).photoMissing, undefined);
+  assert.equal(third.photosMissing, 0);
+  const files = albumFiles('Bilde');
+  assert.equal(files.length, 1, files.join(' | '));
+  assert.ok(!files[0].endsWith('-nophoto.jpg'));
+  const texts = albumDescriptions();
+  assert.equal(new Set(texts).size, texts.length, `no picture twice: ${texts.join(' | ')}`);
+
+  const after = await runTvSync(at(oslo(27, 13, 20)));
+  assert.equal(after.skipped, 'nothing changed');
+});
+
+test('a photo that never draws (WebP) is tried a few times, then left; by hand tries again', async () => {
+  // Just enough of a WebP header for its size to be read.
+  const webp = Buffer.alloc(40);
+  webp.write('RIFF', 0, 'ascii');
+  webp.writeUInt32LE(32, 4);
+  webp.write('WEBPVP8 ', 8, 'ascii');
+  webp.writeUInt16LE(100, 26);
+  webp.writeUInt16LE(80, 28);
+  photos['https://test.local/w.webp'] = webp;
+  events = [...events, { id: 'webp', title: 'Webp', start: oslo(29, 18), repeat: 'none', imageUrl: 'https://test.local/w.webp' }];
+  saveEvents();
+  const key = 'event:webp:2026-11-29:18:00';
+  await runTvSync(at(oslo(27, 14)));
+  assert.equal(slideFor(key).photoProblem, 'the photo is WebP');
+  const uploads = google.uploads;
+  for (let run = 1; run <= 3; run += 1) {
+    const result = await runTvSync(at(oslo(27, 14, run)));
+    assert.equal(result.reason, 'photo missing');
+  }
+  assert.equal(slideFor(key).photoTries, 4);
+  assert.equal((await runTvSync(at(oslo(27, 14, 10)))).skipped, 'nothing changed', 'given up on after four tries');
+  const byHand = await atClock(oslo(27, 14, 20), async () => JSON.parse((await call('POST', '/api/tv/refresh', { 'x-admin-pin': '1234' })).body));
+  assert.ok(byHand.ok, byHand.error);
+  assert.equal(slideFor(key).photoTries, 5, 'Update the TV now tries again');
+  assert.equal(google.uploads, uploads, 'none of the tries uploaded the placeholder again');
+
+  const preview = await atClock(oslo(27, 14, 30), () => call('GET', `/api/tv/preview?slide=${encodeURIComponent(key)}`, { 'x-admin-pin': '1234' }));
+  assert.equal(decodeURIComponent(preview.headers['x-tv-slide']), key);
+  assert.equal(decodeURIComponent(preview.headers['x-tv-photo-problem']), 'the photo is WebP');
+});
+
+test('a CMYK JPEG is drawn, not left as an empty frame', async () => {
+  const { renderTvSlide } = await import('../api/_tv-render.js');
+  // 32x24, pure red, as CMYK (Adobe). resvg draws nothing for these.
+  photos['https://test.local/cmyk.jpg'] = Buffer.from('/9j/7gAOQWRvYmUAZAAAAAAA/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU/8AAFAgAGAAgBEMRAE0RAFkRAEsRAP/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAA4EQwBNAFkASwAAPwD9U6/Kqvyqr9U6KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK/9k=', 'base64');
+  const [slide] = buildTvPlan({
+    events: [{ id: 'cmyk', title: 'Cmyk', start: oslo(29, 12), repeat: 'none', imageUrl: 'https://test.local/cmyk.jpg' }],
+    now: new Date(oslo(27, 9)),
+    language: 'en',
+    weeks: 1
+  }).filter(item => item.kind === 'event');
+  const image = await renderTvSlide(slide.model);
+  assert.equal(image.photosMissing, 0);
+  assert.equal(image.photosDrawn, 1);
+  const decoded = jpeg.decode(image.jpeg, { useTArray: true });
+  const i = (Math.round(decoded.height * 0.4) * decoded.width + Math.round(decoded.width * 0.9)) * 4;
+  const [r, g, b] = decoded.data.slice(i, i + 3);
+  assert.ok(r > 180 && g < 80 && b < 80, `the photo's red is drawn, got ${r},${g},${b}`);
+});

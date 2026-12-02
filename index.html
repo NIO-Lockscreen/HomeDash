@@ -6460,7 +6460,7 @@
 
         <div id="imageResyncRow" class="image-resync-row hidden">
           <button id="resyncImageBtn" class="btn secondary" type="button">Resync image</button>
-          <span class="image-resync-help">Use this when a task keeps showing the plain placeholder on the dashboard. It re-uploads the picture under a brand new link and waits for the server to confirm it. Pick a photo above first to resync that one instead.</span>
+          <span class="image-resync-help">Use this when a task keeps showing the plain placeholder on the dashboard or the TV. It re-uploads the picture under a brand new link and waits for the server to confirm it. Pick a photo above first to resync that one instead.</span>
         </div>
 
         <section id="manualImageEditor" class="manual-image-editor" aria-label="Manual image pan and zoom">
@@ -16921,7 +16921,10 @@
         throw new Error('GIFs must be under 4 MB. Use a smaller GIF or a still image.');
       }
 
-      if (file.size <= IMAGE_UPLOAD_PASSTHROUGH_BYTES && ['image/jpeg', 'image/webp'].includes(file.type)) {
+      // Only a small JPEG goes up as it is. A WebP is drawn again as JPEG like
+      // everything else: the TV screensaver's renderer cannot draw WebP and
+      // would show the placeholder instead of the photo.
+      if (file.size <= IMAGE_UPLOAD_PASSTHROUGH_BYTES && file.type === 'image/jpeg') {
         return file;
       }
 

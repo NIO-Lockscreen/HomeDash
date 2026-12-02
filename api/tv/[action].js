@@ -98,7 +98,9 @@ function publicSlides(state) {
     kind: slide.kind,
     title: slide.title,
     until: slide.until,
-    uploadedAt: slide.uploadedAt
+    uploadedAt: slide.uploadedAt,
+    photoMissing: Boolean(slide.photoMissing),
+    photoProblem: slide.photoMissing ? String(slide.photoProblem || '') : ''
   }));
 }
 
@@ -141,7 +143,11 @@ async function status(req, res) {
       key: slide.key,
       kind: slide.kind,
       title: slide.kind === 'event' ? slide.model.title : slide.model.date.heading,
-      upToDate: state.slides?.[slide.key]?.hash === slide.hash
+      upToDate: state.slides?.[slide.key]?.hash === slide.hash,
+      // On the TV, but drawn with the placeholder because its photo could
+      // not be drawn; the job draws it again on the next runs.
+      photoMissing: state.slides?.[slide.key]?.hash === slide.hash && Boolean(state.slides[slide.key].photoMissing),
+      photoProblem: state.slides?.[slide.key]?.hash === slide.hash ? String(state.slides[slide.key].photoProblem || '') : ''
     })),
     planError,
     pending: Boolean(state.pending),
@@ -176,6 +182,7 @@ async function preview(req, res) {
   res.setHeader('Content-Type', 'image/jpeg');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-TV-Slide', encodeURIComponent(slide.key));
+  if (image.photoProblem) res.setHeader('X-TV-Photo-Problem', encodeURIComponent(image.photoProblem));
   res.end(image.jpeg);
 }
 

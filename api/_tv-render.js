@@ -25,7 +25,7 @@ import { expandEventOccurrences, zonedParts, zonedDateTimeToUtc, dateKeyInTimeZo
 
 // Bump when the look changes, so the next run draws and uploads a new picture
 // even though no task changed.
-export const TV_LAYOUT_VERSION = 'tv-2026-11-26-a';
+export const TV_LAYOUT_VERSION = 'tv-2026-12-02-a';
 // 16:9 at 4K UHD, the TCL's panel. Google TV scales it down cleanly on a
 // 1080p set; the opposite would look soft on a 4K one.
 export const TV_WIDTH = 3840;
@@ -427,7 +427,8 @@ function placeholderSvg(seed) {
   return { src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, width: 640, height: 420 };
 }
 
-// The pixel size of a JPEG, PNG, GIF or WebP, read from its header.
+// The pixel size of a JPEG, PNG, GIF or WebP, read from its header. A JPEG
+// also says how many colour channels it has: 4 is CMYK.
 function imageSize(bytes) {
   const b = bytes;
   if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { type: 'image/png', width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
@@ -451,7 +452,7 @@ function imageSize(bytes) {
       const length = b.readUInt16BE(offset + 2);
       // Start-of-frame markers carry the size; C4, C8 and CC do not.
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-        return { type: 'image/jpeg', width: b.readUInt16BE(offset + 7), height: b.readUInt16BE(offset + 5) };
+        return { type: 'image/jpeg', width: b.readUInt16BE(offset + 7), height: b.readUInt16BE(offset + 5), channels: b[offset + 9] };
       }
       offset += 2 + length;
     }
@@ -459,20 +460,42 @@ function imageSize(bytes) {
   return null;
 }
 
+// resvg leaves a CMYK JPEG out without a word: the frame would be empty, not
+// even the placeholder. jpeg-js reads CMYK, so it is drawn again as RGB.
+function rgbJpeg(bytes) {
+  const decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true });
+  return Buffer.from(jpeg.encode({ data: decoded.data, width: decoded.width, height: decoded.height }, JPEG_QUALITY).data);
+}
+
+// { source } when the photo can be drawn, else { problem }: why the slide
+// gets the placeholder instead. The job uses the problem to draw the slide
+// again later, so a photo that was slow or briefly missing once does not
+// leave the placeholder on the TV for good.
 async function fetchImage(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > IMAGE_MAX_BYTES) return null;
+    if (!response.ok) return { problem: `the photo answered ${response.status}` };
+    let bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length) return { problem: 'the photo came back empty' };
+    if (bytes.length > IMAGE_MAX_BYTES) return { problem: 'the photo is over 8 MB' };
     const size = imageSize(bytes);
-    // resvg draws JPEG, PNG and GIF. Anything else gets the placeholder.
-    if (!size || !size.width || !size.height || size.type === 'image/webp') return null;
-    return { src: `data:${size.type};base64,${bytes.toString('base64')}`, width: size.width, height: size.height };
-  } catch {
-    return null;
+    if (!size || !size.width || !size.height) return { problem: 'the photo is not a JPEG, PNG or GIF' };
+    // resvg draws JPEG, PNG and GIF; it leaves WebP out. The wall turns every
+    // new photo into JPEG, so only a WebP stored before that is affected.
+    // "Resync image" on the task stores it again as JPEG.
+    if (size.type === 'image/webp') return { problem: 'the photo is WebP' };
+    if (size.type === 'image/jpeg' && size.channels === 4) {
+      try {
+        bytes = rgbJpeg(bytes);
+      } catch {
+        return { problem: 'the photo is a CMYK JPEG that could not be read' };
+      }
+    }
+    return { source: { src: `data:${size.type};base64,${bytes.toString('base64')}`, width: size.width, height: size.height } };
+  } catch (error) {
+    return { problem: error?.name === 'AbortError' ? `the photo took over ${IMAGE_FETCH_TIMEOUT_MS / 1000} s` : 'the photo could not be reached' };
   } finally {
     clearTimeout(timer);
   }
@@ -757,13 +780,18 @@ async function loadEmoji(segment) {
   }
 }
 
-// Draws one slide's model. Returns { jpeg, width, height, bytes }.
+// Draws one slide's model. Returns { jpeg, width, height, bytes,
+// photosDrawn, photosMissing, photoProblem }: photosMissing counts the
+// task photos drawn as the placeholder instead, photoProblem says why for
+// the first of them ('' when every photo is in the picture).
 export async function renderTvSlide(model, { renderedAt = new Date() } = {}) {
   const urls = (model.kind === 'event' ? [model] : [model.hero, ...(model.upcoming || [])]).map(item => item?.image?.url).filter(Boolean);
   const sources = new Map();
+  const problems = [];
   await Promise.all([...new Set(urls)].map(async url => {
-    const source = await fetchImage(url);
+    const { source, problem } = await fetchImage(url);
     if (source) sources.set(url, source);
+    else problems.push(problem);
   }));
 
   const tree = model.kind === 'event' ? eventLayout(model, sources) : layout(model, sources, renderedAt);
@@ -780,5 +808,5 @@ export async function renderTvSlide(model, { renderedAt = new Date() } = {}) {
   }).render();
   const encoded = jpeg.encode({ data: raster.pixels, width: raster.width, height: raster.height }, JPEG_QUALITY);
   const bytes = Buffer.from(encoded.data);
-  return { jpeg: bytes, width: raster.width, height: raster.height, bytes: bytes.length, photosDrawn: sources.size };
+  return { jpeg: bytes, width: raster.width, height: raster.height, bytes: bytes.length, photosDrawn: sources.size, photosMissing: problems.length, photoProblem: problems[0] || '' };
 }

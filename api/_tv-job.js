@@ -62,6 +62,18 @@ const BACKOFF_AFTER_FAILURES = 3;
 const BACKOFF_MS = 6 * 60 * 60 * 1000;
 // Pictures somebody else's run may have just uploaded are left alone.
 const STRAY_GRACE_MS = 5 * 60 * 1000;
+// A slide drawn without one of its photos (Blob slow or briefly missing, a
+// format the renderer cannot draw) goes up with the placeholder and is drawn
+// again on the next runs, this many times in all. The new picture is only
+// uploaded once the photo is in it. A slide's hash says nothing about the
+// photo, so without this the placeholder would stay until the task changed.
+const PHOTO_TRIES = 4;
+
+// Drawn without a photo and not yet given up on. A run by hand tries again
+// whatever the count.
+function needsPhoto(record, { anyTries = false } = {}) {
+  return Boolean(record?.photoMissing) && (anyTries || Number(record.photoTries || 1) < PHOTO_TRIES);
+}
 
 export function albumTitle() {
   return String(process.env.TV_ALBUM_TITLE || 'HomeDash TV').trim().slice(0, 500) || 'HomeDash TV';
@@ -90,6 +102,9 @@ function reasonToWork(state, { stamp, todayKey, now }) {
   if (!stamp || state.seen.sourceVersion !== stamp) return 'tasks changed';
   if (state.seen.dateKey !== todayKey) return 'new day';
   if (state.seen.settings !== settingsKey(state)) return 'settings changed';
+  // Before "task over": that only takes pictures out, while a full run does
+  // both.
+  if (Object.values(state.slides || {}).some(slide => needsPhoto(slide))) return 'photo missing';
   if (Object.values(state.slides || {}).some(slide => slide.until && Date.parse(slide.until) <= now.getTime())) return 'task over';
   return '';
 }
@@ -107,9 +122,11 @@ function backingOff(state, now) {
 // Every picture has carried this name since the first version, so pictures
 // already in an album are recognised too.
 const HASH_IN_NAME = 10;
-function slideFileName(slide) {
+// A picture drawn without a photo is named so that a run which lost track of
+// it does not take it for the finished slide by name.
+function slideFileName(slide, { photoMissing = false } = {}) {
   const kind = slide.kind === 'event' ? 'task' : slide.kind;
-  return `homedash-tv-${kind}-${slide.hash.slice(0, HASH_IN_NAME)}.jpg`;
+  return `homedash-tv-${kind}-${slide.hash.slice(0, HASH_IN_NAME)}${photoMissing ? '-nophoto' : ''}.jpg`;
 }
 
 // The hash start in a picture's file name, or '' for any other name.
@@ -175,7 +192,7 @@ async function removeExpired(state, accessToken, now) {
 
 // The full pass: plan, reconcile with the album, upload what changed, take
 // out what is gone.
-async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, budgetMs }) {
+async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, budgetMs, byHand = false }) {
   const plan = buildTvPlan({ events, now, ...tvSettings(state) });
   let album = state.album;
   let albumRecreated = false;
@@ -211,10 +228,12 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
   // What a picture in the album shows: the state's record of it, else the
   // hash in its file name (a picture a run put up but never got to record).
   // Google hands back the earlier picture, name and all, for the very same
-  // bytes, so the state's record goes first.
+  // bytes, so the state's record goes first. A picture still waiting for its
+  // photo does not count, so the slide is drawn again.
   const shows = (item, slide) => {
     const record = knownById.get(item.id);
-    return record ? record.hash === slide.hash : hashInFileName(item.filename) === slide.hash.slice(0, HASH_IN_NAME);
+    if (record) return record.hash === slide.hash && !needsPhoto(record, { anyTries: byHand });
+    return hashInFileName(item.filename) === slide.hash.slice(0, HASH_IN_NAME);
   };
 
   // Slides already in the album as they should be: the state's picture, or
@@ -256,16 +275,31 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
       const anchor = other => current[other.key]?.id || known[other.key]?.id || '';
       const before = plan.slice(0, index).reverse().find(anchor);
       const image = await renderTvSlide(slide.model, { renderedAt: now });
+      const photoMissing = image.photosMissing > 0;
+      const up = known[slide.key];
+      if (photoMissing) console.warn(`TV slide ${slide.key} drawn without its photo: ${image.photoProblem}.`);
+      if (photoMissing && up?.hash === slide.hash && up.photoMissing) {
+        // Still no photo: the same placeholder picture is already up, so
+        // nothing is uploaded; the try is counted.
+        current[slide.key] = { ...up, photoTries: Number(up.photoTries || 1) + 1, photoProblem: image.photoProblem };
+        continue;
+      }
       const item = await uploadToAlbum(accessToken, {
         albumId: album.id,
         bytes: image.jpeg,
         mimeType: 'image/jpeg',
-        fileName: slideFileName(slide),
+        fileName: slideFileName(slide, { photoMissing }),
         description: slideDescription(slide),
         afterId: before ? anchor(before) : '',
         deadline
       });
-      current[slide.key] = { id: item.id, ...slideRecord(slide), bytes: image.bytes, uploadedAt: new Date().toISOString() };
+      current[slide.key] = {
+        id: item.id,
+        ...slideRecord(slide),
+        bytes: image.bytes,
+        uploadedAt: new Date().toISOString(),
+        ...(photoMissing ? { photoMissing: true, photoTries: 1, photoProblem: image.photoProblem } : {})
+      };
       uploaded.push(slide.key);
     } catch (error) {
       if (error?.reconnect) throw error;
@@ -330,6 +364,7 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
     adopted,
     removed,
     notConfirmed: notConfirmed.length,
+    photosMissing: plan.filter(slide => current[slide.key]?.hash === slide.hash && current[slide.key].photoMissing).length,
     planned: plan.length,
     remaining: plan.filter(slide => current[slide.key]?.hash !== slide.hash).length
   };
@@ -386,7 +421,7 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
       return { ok: true, skipped: 'task list not confirmed yet; trying again next run' };
     }
 
-    const result = await syncAlbum(state, accessToken, { events: doc.events, now, rebuild, startedAt, budgetMs });
+    const result = await syncAlbum(state, accessToken, { events: doc.events, now, rebuild, startedAt, budgetMs, byHand: trigger === 'by hand' });
     const lastError = result.problem
       ? errorRecord(state.lastError, result.problem, now)
       : result.notConfirmed
@@ -400,7 +435,7 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
       pending: result.pending || result.notConfirmed > 0,
       seen: { sourceVersion: doc.updatedAt, dateKey: todayKey, settings: settingsKey(state) },
       lastError,
-      lastRun: { at: now.toISOString(), trigger, reason, uploaded: result.uploaded, adopted: result.adopted, removed: result.removed, ms: Date.now() - startedAt }
+      lastRun: { at: now.toISOString(), trigger, reason, uploaded: result.uploaded, adopted: result.adopted, removed: result.removed, photosMissing: result.photosMissing, ms: Date.now() - startedAt }
     });
     if (result.problem) {
       console.warn('TV sync stopped part way:', result.problem);
@@ -414,6 +449,7 @@ async function work({ reason, now, todayKey, rebuild, startedAt, budgetMs, trigg
       removed: result.removed,
       slides: Object.keys(result.slides).length,
       planned: result.planned,
+      photosMissing: result.photosMissing,
       more: result.pending,
       remaining: result.remaining,
       albumRecreated: result.albumRecreated,
