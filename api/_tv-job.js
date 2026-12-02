@@ -27,7 +27,7 @@
 // So the album always settles on exactly one picture per slide, whatever the
 // last run went through.
 import { dateKeyInTimeZone } from './_reminders.js';
-import { buildTvPlan, renderTvSlide, tvLanguage, tvWeeks, TV_LAYOUT_VERSION } from './_tv-render.js';
+import { buildTvPlan, renderTvSlide, tvLanguage, tvWeeks, TV_LAYOUT_VERSION, TV_PHOTO_DECODERS } from './_tv-render.js';
 import {
   readTvStateCheap,
   readTvStateFresh,
@@ -70,9 +70,11 @@ const STRAY_GRACE_MS = 5 * 60 * 1000;
 const PHOTO_TRIES = 4;
 
 // Drawn without a photo and not yet given up on. A run by hand tries again
-// whatever the count.
+// whatever the count, and so does every run once after the renderer has
+// learned to draw more kinds of photo (WebP, say) than when it gave up.
 function needsPhoto(record, { anyTries = false } = {}) {
-  return Boolean(record?.photoMissing) && (anyTries || Number(record.photoTries || 1) < PHOTO_TRIES);
+  if (!record?.photoMissing) return false;
+  return anyTries || record.photoDecoders !== TV_PHOTO_DECODERS || Number(record.photoTries || 1) < PHOTO_TRIES;
 }
 
 export function albumTitle() {
@@ -281,7 +283,7 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
       if (photoMissing && up?.hash === slide.hash && up.photoMissing) {
         // Still no photo: the same placeholder picture is already up, so
         // nothing is uploaded; the try is counted.
-        current[slide.key] = { ...up, photoTries: Number(up.photoTries || 1) + 1, photoProblem: image.photoProblem };
+        current[slide.key] = { ...up, photoTries: Number(up.photoTries || 1) + 1, photoProblem: image.photoProblem, photoDecoders: TV_PHOTO_DECODERS };
         continue;
       }
       const item = await uploadToAlbum(accessToken, {
@@ -298,7 +300,7 @@ async function syncAlbum(state, accessToken, { events, now, rebuild, startedAt, 
         ...slideRecord(slide),
         bytes: image.bytes,
         uploadedAt: new Date().toISOString(),
-        ...(photoMissing ? { photoMissing: true, photoTries: 1, photoProblem: image.photoProblem } : {})
+        ...(photoMissing ? { photoMissing: true, photoTries: 1, photoProblem: image.photoProblem, photoDecoders: TV_PHOTO_DECODERS } : {})
       };
       uploaded.push(slide.key);
     } catch (error) {

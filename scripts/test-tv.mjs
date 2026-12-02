@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import jpeg from 'jpeg-js';
+import sharp from 'sharp';
 
 process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_StoreTest1_secret';
 process.env.GOOGLE_CLIENT_ID = 'client-id';
@@ -589,8 +590,8 @@ test('a photo that could not be fetched goes up as the placeholder, and is drawn
   assert.equal(after.skipped, 'nothing changed');
 });
 
-test('a photo that never draws (WebP) is tried a few times, then left; by hand tries again', async () => {
-  // Just enough of a WebP header for its size to be read.
+test('a photo that never draws is tried a few times, then left; by hand tries again', async () => {
+  // A WebP header with nothing behind it: its size reads, the picture does not.
   const webp = Buffer.alloc(40);
   webp.write('RIFF', 0, 'ascii');
   webp.writeUInt32LE(32, 4);
@@ -602,7 +603,7 @@ test('a photo that never draws (WebP) is tried a few times, then left; by hand t
   saveEvents();
   const key = 'event:webp:2026-11-29:18:00';
   await runTvSync(at(oslo(27, 14)));
-  assert.equal(slideFor(key).photoProblem, 'the photo is WebP');
+  assert.equal(slideFor(key).photoProblem, 'the photo is a WebP that could not be read');
   const uploads = google.uploads;
   for (let run = 1; run <= 3; run += 1) {
     const result = await runTvSync(at(oslo(27, 14, run)));
@@ -617,7 +618,44 @@ test('a photo that never draws (WebP) is tried a few times, then left; by hand t
 
   const preview = await atClock(oslo(27, 14, 30), () => call('GET', `/api/tv/preview?slide=${encodeURIComponent(key)}`, { 'x-admin-pin': '1234' }));
   assert.equal(decodeURIComponent(preview.headers['x-tv-slide']), key);
-  assert.equal(decodeURIComponent(preview.headers['x-tv-photo-problem']), 'the photo is WebP');
+  assert.equal(decodeURIComponent(preview.headers['x-tv-photo-problem']), 'the photo is a WebP that could not be read');
+});
+
+test('a slide given up on before the renderer could draw WebP goes up with its photo by itself', async () => {
+  const key = 'event:webp:2026-11-29:18:00';
+  // As the previous version left it: tried four times, no WebP decoder.
+  const state = JSON.parse(blobs.get('home-organizer/tv/state.json').text);
+  state.slides[key] = { ...state.slides[key], photoTries: 4, photoProblem: 'the photo is WebP', photoDecoders: undefined };
+  storeBlob('home-organizer/tv/state.json', JSON.stringify(state));
+  // The stored photo is a real WebP.
+  photos['https://test.local/w.webp'] = await sharp({ create: { width: 120, height: 90, channels: 3, background: '#c81e1e' } }).webp().toBuffer();
+  const uploads = google.uploads;
+  const result = await runTvSync(at(oslo(27, 15)));
+  assert.equal(result.reason, 'photo missing');
+  assert.ok(result.ok, result.error);
+  assert.equal(google.uploads - uploads, 1, 'its own slide, now with the photo');
+  assert.equal(slideFor(key).photoMissing, undefined);
+  const files = albumFiles('Webp');
+  assert.equal(files.length, 1, files.join(' | '));
+  assert.ok(!files[0].endsWith('-nophoto.jpg'), 'the placeholder picture left the album');
+  assert.equal((await runTvSync(at(oslo(27, 15, 5)))).skipped, 'nothing changed');
+});
+
+test('a WebP photo is drawn, not the placeholder', async () => {
+  const { renderTvSlide } = await import('../api/_tv-render.js');
+  photos['https://test.local/red.webp'] = await sharp({ create: { width: 160, height: 120, channels: 4, background: { r: 200, g: 30, b: 30, alpha: 1 } } }).webp({ quality: 90 }).toBuffer();
+  const [slide] = buildTvPlan({
+    events: [{ id: 'red', title: 'Red', start: oslo(29, 12), repeat: 'none', imageUrl: 'https://test.local/red.webp' }],
+    now: new Date(oslo(27, 9)),
+    language: 'en',
+    weeks: 1
+  }).filter(item => item.kind === 'event');
+  const image = await renderTvSlide(slide.model);
+  assert.equal(image.photosMissing, 0, image.photoProblem);
+  const decoded = jpeg.decode(image.jpeg, { useTArray: true });
+  const i = (Math.round(decoded.height * 0.4) * decoded.width + Math.round(decoded.width * 0.9)) * 4;
+  const [r, g, b] = decoded.data.slice(i, i + 3);
+  assert.ok(r > 170 && g < 80 && b < 80, `the photo's red is drawn, got ${r},${g},${b}`);
 });
 
 test('a CMYK JPEG is drawn, not left as an empty frame', async () => {

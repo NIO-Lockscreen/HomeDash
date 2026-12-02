@@ -1596,13 +1596,14 @@ which shows how far behind the TV is.
   says "Thursday 3 December", never "tomorrow", so it is not redrawn every
   night.
 - A picture **deleted by hand** in Google Photos is noticed and uploaded again.
-- A task's **photo that could not be drawn** (Blob slow or briefly missing, a
-  WebP, an unreadable file): the slide goes up with the calm placeholder, named
+- A task's **photo that could not be drawn** (Blob slow or briefly missing, an
+  unreadable file): the slide goes up with the calm placeholder, named
   `…-nophoto.jpg`, and is drawn again on the next runs (four tries in all; the
   catch-up cron counts). The new picture is uploaded only once the photo is in
   it, so the tries add nothing to the library; while one is waiting, the
   catch-up run costs what a normal run does. **Update the TV now** always
-  tries again. `/tv.html` tags such a slide *on the TV, no photo*, and its
+  tries again, and so does every run once after the renderer learns a new
+  kind of photo (`TV_PHOTO_DECODERS`). `/tv.html` tags such a slide *on the TV, no photo*, and its
   preview says why.
 - A run that is **cut off, fails half way, or uploads a picture Google does not
   list in time** cannot leave a picture twice. Every picture's file name
@@ -1729,12 +1730,11 @@ At most 40 pictures are kept in the album.
 
 ### Limits
 
-- Task photos stored as **WebP** are shown with the calm placeholder: the
-  renderer draws JPEG, PNG and GIF. The app turns every new photo into JPEG
-  (only a small JPEG goes up as it is), so this is only a WebP stored before
-  that. **Resync image** in the task's editor stores it again as JPEG under a
-  new link, and the TV draws it at the next update. A CMYK JPEG is turned into
-  RGB before drawing.
+- resvg draws JPEG, PNG and GIF only. A **WebP** photo (older uploads, the
+  stock library, the AI link) is turned into JPEG with `sharp` first, loaded
+  only when a WebP turns up; a CMYK JPEG is turned into RGB with jpeg-js. The
+  app itself now uploads every new photo as JPEG (only a small JPEG goes up
+  as it is).
 - A small JPEG straight from a camera keeps its EXIF rotation, which the
   renderer does not apply: such a photo can be drawn on its side. Larger
   photos are redrawn by the app on upload and are upright.

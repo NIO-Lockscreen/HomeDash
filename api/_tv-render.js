@@ -467,6 +467,27 @@ function rgbJpeg(bytes) {
   return Buffer.from(jpeg.encode({ data: decoded.data, width: decoded.width, height: decoded.height }, JPEG_QUALITY).data);
 }
 
+// resvg cannot draw WebP at all, and WebP photos are in the store: older
+// uploads (the app passed a small WebP through as it was), the stock library
+// and the AI link. sharp turns one into a JPEG. It is loaded only when a WebP
+// turns up, so a sharp that fails to load costs the other slides nothing.
+let sharpLoad = null;
+async function webpAsJpeg(bytes) {
+  sharpLoad ||= import('sharp').then(module => module.default);
+  const sharp = await sharpLoad;
+  const { data, info } = await sharp(bytes)
+    .rotate()
+    .resize({ width: TV_WIDTH, height: TV_WIDTH, fit: 'inside', withoutEnlargement: true })
+    .flatten({ background: '#d9cfc1' })
+    .jpeg({ quality: JPEG_QUALITY })
+    .toBuffer({ resolveWithObject: true });
+  return { bytes: data, width: info.width, height: info.height };
+}
+
+// What the renderer can draw. A slide given up on with an older set is tried
+// again once (see the job), so a photo it learns to draw goes up by itself.
+export const TV_PHOTO_DECODERS = 'jpeg,png,gif,cmyk,webp';
+
 // { source } when the photo can be drawn, else { problem }: why the slide
 // gets the placeholder instead. The job uses the problem to draw the slide
 // again later, so a photo that was slow or briefly missing once does not
@@ -481,11 +502,16 @@ async function fetchImage(url) {
     if (!bytes.length) return { problem: 'the photo came back empty' };
     if (bytes.length > IMAGE_MAX_BYTES) return { problem: 'the photo is over 8 MB' };
     const size = imageSize(bytes);
-    if (!size || !size.width || !size.height) return { problem: 'the photo is not a JPEG, PNG or GIF' };
-    // resvg draws JPEG, PNG and GIF; it leaves WebP out. The wall turns every
-    // new photo into JPEG, so only a WebP stored before that is affected.
-    // "Resync image" on the task stores it again as JPEG.
-    if (size.type === 'image/webp') return { problem: 'the photo is WebP' };
+    if (!size || !size.width || !size.height) return { problem: 'the photo is not a JPEG, PNG, GIF or WebP' };
+    if (size.type === 'image/webp') {
+      try {
+        const converted = await webpAsJpeg(bytes);
+        return { source: { src: `data:image/jpeg;base64,${converted.bytes.toString('base64')}`, width: converted.width, height: converted.height } };
+      } catch (error) {
+        console.warn(`TV could not convert the WebP ${url}:`, error);
+        return { problem: 'the photo is a WebP that could not be read' };
+      }
+    }
     if (size.type === 'image/jpeg' && size.channels === 4) {
       try {
         bytes = rgbJpeg(bytes);
