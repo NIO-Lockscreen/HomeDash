@@ -1181,6 +1181,19 @@ moment, then the app.
   it does not keep syncing in the background; a save it had not finished
   sending is still in the shared queue, and the wall sends it.
 
+## Moving a task's date from the phone
+
+Tap a task in the phone list and its sheet has a date field and a **Change
+date** button.
+
+- **With no new date picked**, the button opens the date picker. It used to
+  save the date the task already had, and nothing on the screen changed.
+- **Once a new date is picked**, the button reads **Save new date** and moves
+  the task.
+- **A failure shows in the sheet**, in red under the date field. The page's
+  status line is inside the task editor, which is hidden while the sheet is
+  open, so an error used to leave the button looking dead.
+
 ## Tent view on the iPhone Duo
 
 Fold the iPhone Duo shut and stand it up like a tent, so its outer screen is

@@ -2751,6 +2751,13 @@
       outline: none;
     }
 
+    .task-action-error {
+      color: #8d4138;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.3;
+    }
+
     .task-action-buttons {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -17456,8 +17463,9 @@ Cancel = choose whether to delete the whole series.`);
         <div class="task-action-controls">
           <label>
             Change date/time
-            <input type="datetime-local" value="${htmlEscape(toLocalInputValue(event.start))}" data-action-date aria-label="New date for ${htmlEscape(event.title)}">
+            <input type="datetime-local" value="${htmlEscape(toLocalInputValue(event.start))}" data-action-date data-action-date-was="${htmlEscape(toLocalInputValue(event.start))}" aria-label="New date for ${htmlEscape(event.title)}">
           </label>
+          <div class="task-action-error hidden" data-action-error role="alert"></div>
           <div class="task-action-buttons">
             <button class="btn secondary" type="button" data-action-change-date>Change date</button>
             <button class="btn secondary" type="button" data-action-edit="${htmlEscape(sourceId)}">Edit all details</button>
@@ -17467,6 +17475,13 @@ Cancel = choose whether to delete the whole series.`);
         </div>
       `;
       setupAndroidDatePickers(els.taskActionContent);
+      const dateInput = els.taskActionContent.querySelector('[data-action-date]');
+      const labelChangeDateButton = () => {
+        const button = els.taskActionContent.querySelector('[data-action-change-date]');
+        if (button) button.textContent = taskActionDatePicked(dateInput) ? 'Save new date' : 'Change date';
+      };
+      dateInput?.addEventListener('input', labelChangeDateButton);
+      dateInput?.addEventListener('change', labelChangeDateButton);
       els.taskActionOverlay.classList.remove('hidden');
       els.taskActionOverlay.setAttribute('aria-hidden', 'false');
     }
@@ -17682,6 +17697,32 @@ Cancel = choose whether to delete the whole series.`);
     }
 
 
+    // A date other than the one the task already has is in the sheet's field.
+    function taskActionDatePicked(input) {
+      return Boolean(input?.value) && input.value !== input.dataset.actionDateWas;
+    }
+
+    // "Change date" with nothing new picked opens the date picker. It used to
+    // save the date the task already had, and a phone gave no sign of that.
+    function openTaskActionDatePicker(input) {
+      if (!input) return;
+      if (input.dateFieldTrigger) {
+        openDatePicker(input);
+        return;
+      }
+      input.focus({ preventScroll: true });
+      try { input.showPicker?.(); } catch {}
+    }
+
+    // The page's status line sits in the editor, which is hidden while this
+    // sheet is open, so a failed date change used to look like a dead button.
+    function showTaskActionError(message) {
+      const box = els.taskActionOverlay?.querySelector('[data-action-error]');
+      if (!box) return;
+      box.textContent = message || '';
+      box.classList.toggle('hidden', !message);
+    }
+
     async function handleAdminTaskActionClick(event) {
       if (!els.taskActionOverlay || els.taskActionOverlay.classList.contains('hidden')) return;
       const activeId = state.activeAdminInstanceId;
@@ -17707,6 +17748,11 @@ Cancel = choose whether to delete the whole series.`);
 
         if (changeDate) {
           const input = els.taskActionOverlay.querySelector('[data-action-date]');
+          showTaskActionError('');
+          if (!taskActionDatePicked(input)) {
+            openTaskActionDatePicker(input);
+            return;
+          }
           setStatus('Changing date…');
           await changeEventDate(activeId, input?.value);
           closeAdminTaskActions();
@@ -17736,6 +17782,7 @@ Cancel = choose whether to delete the whole series.`);
         }
       } catch (error) {
         setStatus(error.message, true);
+        showTaskActionError(error.message);
       }
     }
 
