@@ -354,7 +354,7 @@ export function helpLines({ base, key, canWrite }) {
     '- JSON instead of text: `format=json`.'
   ];
   if (!canWrite) {
-    lines.push('- This key can only read. Adding needs the write key.');
+    lines.push('- This key can only read. Adding and deleting need the write key.');
     return lines;
   }
   lines.push(
@@ -371,7 +371,14 @@ export function helpLines({ base, key, canWrite }) {
     '- Only `title` and `start` are needed. `scope` defaults to family; `both` puts it on the family and the work calendar. Adding the same title at the same time again changes nothing.',
     '- Pictures: JPEG, PNG, WebP or GIF up to 4 MB, from a public URL (`image`/`imageUrl`) or as base64 (`imageBase64`, POST only). A task without one may get a stock picture by its title.',
     `- A picture for a task already there: ${at({ action: 'picture', id: '<id>', image: 'https://example.com/photo.jpg' })} (or POST {"action": "picture", "id": "...", "imageUrl": "..."}).`,
-    '- MCP: this URL is also an MCP server (Streamable HTTP) with the tools get_calendar, get_sofia_days, add_event and set_event_picture.'
+    '',
+    '## Deleting (this key can write)',
+    '',
+    `- Delete a task by its id from the read: ${at({ action: 'delete', id: '<id>' })} (or POST {"action": "delete", "id": "..."}, or an HTTP DELETE to this URL with \`&id=...\`).`,
+    `- A repeating task needs one more word: \`date=YYYY-MM-DD\` deletes only that date, \`series=1\` deletes every date. Example: ${at({ action: 'delete', id: '<id>', date: '2026-12-07' })}`,
+    '- A read right after a delete can still show the task for up to a minute. Deleting it again then answers that no task has that id: it is gone.',
+    '',
+    '- MCP: this URL is also an MCP server (Streamable HTTP) with the tools get_calendar, get_sofia_days, add_event, set_event_picture and delete_event.'
   );
   return lines;
 }

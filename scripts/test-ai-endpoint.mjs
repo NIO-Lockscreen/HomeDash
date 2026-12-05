@@ -224,6 +224,56 @@ test('the read key cannot write', async () => {
   assert.ok(!storedEvents().some(e => e.title === 'Nope'));
 });
 
+test('an AI deletes a task, one date of a repeating task, and a whole series', async () => {
+  const date = in3Days();
+  const next = new Date(Date.parse(`${date}T12:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  const add = body => call('POST', { key: WRITE_KEY }, { body });
+  const single = (await add({ title: 'Test slett', start: `${date}T08:00` })).json.event;
+  const weekly = (await add({ title: 'Test ukentlig', start: `${date}T17:00`, repeat: 'weekly' })).json.event;
+  const series = (await add({ title: 'Test serie', start: `${date}T18:00`, repeat: 'weekly' })).json.event;
+
+  // A single task, by opening a link. A date that is not its date is a mix-up.
+  const wrongDay = await call('GET', { key: WRITE_KEY, action: 'delete', id: single.id, date: next });
+  assert.equal(wrongDay.status, 400, wrongDay.text);
+  assert.ok(storedEvents().some(e => e.id === single.id));
+  const gone = await call('GET', { key: WRITE_KEY, action: 'delete', id: single.id });
+  assert.equal(gone.status, 200, gone.text);
+  assert.match(gone.text, /^Deleted: Test slett, .* 08:00 \(family\)/);
+  assert.ok(!storedEvents().some(e => e.id === single.id));
+  const again = await call('GET', { key: WRITE_KEY, action: 'delete', id: single.id });
+  assert.equal(again.status, 404);
+  assert.match(again.text, /deleted already/);
+
+  // A repeating task is not wiped by a bare id.
+  const bare = await call('POST', { key: WRITE_KEY }, { body: { action: 'delete', id: weekly.id } });
+  assert.equal(bare.status, 400);
+  assert.match(bare.json.error, /repeats\. Send `date`/);
+  assert.ok(storedEvents().some(e => e.id === weekly.id));
+
+  // One date of it, by POST: the task stays, that date is taken out.
+  const oneDate = await call('POST', { key: WRITE_KEY }, { body: { action: 'delete', id: weekly.id, date: next } });
+  assert.equal(oneDate.status, 200, oneDate.text);
+  assert.match(oneDate.json.text, /Its other dates stay/);
+  assert.deepEqual(storedEvents().find(e => e.id === weekly.id).excludedDates, [next]);
+  const read = await call('GET', { key: READ_KEY, from: date, days: '14', format: 'json' });
+  assert.deepEqual(read.json.events.filter(e => e.id === weekly.id).map(e => e.date), [date]);
+  assert.match((await call('POST', { key: WRITE_KEY }, { body: { action: 'delete', id: weekly.id, date: next } })).json.text, /already deleted/);
+  const offDay = await call('POST', { key: WRITE_KEY }, { body: { action: 'delete', id: weekly.id, date: '2020-01-01' } });
+  assert.equal(offDay.status, 400);
+  assert.match(offDay.json.error, /is not on 2020-01-01/);
+
+  // The whole series, by HTTP DELETE.
+  const whole = await call('DELETE', { key: WRITE_KEY, id: series.id, series: '1' });
+  assert.equal(whole.status, 200, whole.text);
+  assert.match(whole.json.text, /every date/);
+  assert.ok(!storedEvents().some(e => e.id === series.id));
+
+  // The read key cannot delete.
+  assert.equal((await call('GET', { key: READ_KEY, action: 'delete', id: weekly.id, series: '1' })).status, 403);
+  assert.equal((await call('DELETE', { key: READ_KEY, id: weekly.id, series: '1' })).status, 403);
+  assert.ok(storedEvents().some(e => e.id === weekly.id));
+});
+
 test('validation problems say what is wrong', async () => {
   const res = await call('POST', { key: WRITE_KEY }, { body: { title: 'X', start: 'next friday' } });
   assert.equal(res.status, 400);
@@ -239,7 +289,7 @@ test('MCP: initialize, list the tools, read and add', async () => {
   assert.equal(note.status, 202);
 
   const tools = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.deepEqual(tools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days', 'add_event', 'set_event_picture']);
+  assert.deepEqual(tools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days', 'add_event', 'set_event_picture', 'delete_event']);
   const readTools = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, READ_KEY);
   assert.deepEqual(readTools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days']);
 
@@ -262,6 +312,14 @@ test('MCP: initialize, list the tools, read and add', async () => {
   const failed = await rpc({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'add_event', arguments: { title: 'X' } } });
   assert.equal(failed.json.result.isError, true);
   assert.match(failed.json.result.content[0].text, /start/);
+
+  const id = /Foreldremøte.*\(id: ([^,)]+)/.exec(read.json.result.content[0].text)[1];
+  const refusedDelete = await rpc({ jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'delete_event', arguments: { id } } }, READ_KEY);
+  assert.equal(refusedDelete.json.result.isError, true);
+  const deleted = await rpc({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'delete_event', arguments: { id } } });
+  assert.equal(deleted.json.result.isError, false, deleted.text);
+  assert.match(deleted.json.result.content[0].text, /^Deleted: Foreldremøte/);
+  assert.ok(!storedEvents().some(e => e.id === id));
 
   const unknown = await rpc({ jsonrpc: '2.0', id: 9, method: 'nope' });
   assert.equal(unknown.json.error.code, -32601);

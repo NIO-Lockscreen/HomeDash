@@ -1,14 +1,16 @@
 // The AI link: /api/ai?key=<key>
 //
 // One URL that an AI (a chat with a link, an agent, an MCP client) uses to
-// read the calendar and Sofia's days and, with the write key, to add tasks
-// and pictures. See "The AI link" in README.md.
+// read the calendar and Sofia's days and, with the write key, to add and
+// delete tasks and give them pictures. See "The AI link" in README.md.
 //
-//   GET  /api/ai?key=K                      the calendar as text (format=json for JSON)
-//   GET  /api/ai?key=K&action=add&title=..  add a task by opening a link
-//   GET  /api/ai?key=K&action=picture&id=.. give a task a picture
-//   POST /api/ai?key=K  {title, start, ...} add a task (or {action: "picture", id, ...})
-//   POST /api/ai?key=K  {"jsonrpc": "2.0"}  MCP (Streamable HTTP, stateless)
+//   GET    /api/ai?key=K                      the calendar as text (format=json for JSON)
+//   GET    /api/ai?key=K&action=add&title=..  add a task by opening a link
+//   GET    /api/ai?key=K&action=picture&id=.. give a task a picture
+//   GET    /api/ai?key=K&action=delete&id=..  delete a task (date=.. or series=1 if it repeats)
+//   POST   /api/ai?key=K  {title, start, ...} add a task (or {action: "picture" | "delete", id, ...})
+//   DELETE /api/ai?key=K&id=..                delete a task, as action=delete
+//   POST   /api/ai?key=K  {"jsonrpc": "2.0"}  MCP (Streamable HTTP, stateless)
 //
 // Keys live in Vercel's environment: AI_API_KEY reads and writes,
 // AI_READ_KEY (optional) only reads. Writes go through /api/events itself,
@@ -29,7 +31,8 @@ import {
   helpLines,
   taskFromInput,
   findSameTask,
-  describeTask
+  describeTask,
+  isDateKey
 } from '../_ai-calendar.js';
 
 const MIN_KEY_LENGTH = 16;
@@ -45,7 +48,7 @@ function httpError(status, message) {
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Api-Key, Mcp-Protocol-Version, Mcp-Session-Id');
 }
 
@@ -411,11 +414,69 @@ async function setPicture(input) {
   return { status: 'picture', event, text: `New picture on ${describeTask(event)} (id: ${event.id}).` };
 }
 
+function saysYes(value) {
+  return value === true || /^(1|true|yes|all)$/i.test(String(value ?? '').trim());
+}
+
+// Whether a task falls on a day (YYYY-MM-DD), in the organizer's time zone. A
+// date taken out of a repeating task does not count.
+function fallsOn(event, date, timeZone) {
+  const day = readRange({ from: date, days: 1 }, new Date(), timeZone);
+  return expandOccurrences([event], day.start, day.end, { timeZone }).length > 0;
+}
+
+// Deletes a task by the id the read gives. A repeating task needs `date` (that
+// one date goes, as "delete only this occurrence" on the phone) or `series`
+// (every date goes): an AI that meant one Monday must not wipe the whole
+// series by accident. Goes through /api/events like a delete from the phone,
+// so the screens and the email reminders follow.
+async function deleteTask(input) {
+  const id = String(input.id || '').trim().split('::')[0];
+  if (!id) throw httpError(400, '`id` is required: the id the calendar read gives for the task.');
+  const date = String(input.date ?? '').trim();
+  if (date && !isDateKey(date)) throw httpError(400, '`date` must be a day like 2026-12-05.');
+  const series = saysYes(input.series);
+  const current = await readForWrite();
+  const existing = current.events.find(event => String(event.id) === id);
+  if (!existing) throw httpError(404, 'No task has that id. It may be deleted already: read the calendar again for the ids.');
+  const repeats = ['weekly', 'biweekly', 'yearly'].includes(existing.repeat);
+  const timeZone = organizerTimeZone();
+
+  if (repeats && !series) {
+    if (!date) {
+      throw httpError(400, `${describeTask(existing)} repeats. Send \`date\` (YYYY-MM-DD) to delete that one date, or \`series\`: true to delete every date.`);
+    }
+    const excluded = Array.isArray(existing.excludedDates) ? existing.excludedDates.map(String) : [];
+    if (excluded.includes(date)) {
+      return { status: 'deleted', event: existing, text: `${date} was already deleted from ${describeTask(existing)}. Nothing changed.` };
+    }
+    if (!fallsOn(existing, date, timeZone)) {
+      throw httpError(400, `${describeTask(existing)} is not on ${date}. Nothing was deleted.`);
+    }
+    // The whole task is sent back with the date taken out, without its stamp,
+    // as the phone does.
+    const { updatedAt, ...rest } = existing;
+    const { status, payload } = await callEvents('PUT', { body: { ...rest, excludedDates: [...excluded, date].sort() } });
+    if (status >= 300) throw httpError(status, payload.error || 'Could not delete that date.');
+    return { status: 'deleted', event: payload.event || existing, text: `Deleted ${date} from ${describeTask(existing)}. Its other dates stay.` };
+  }
+
+  // A single task is one date: a `date` that is not its date is a mix-up.
+  if (!repeats && date && !fallsOn(existing, date, timeZone)) {
+    throw httpError(400, `${describeTask(existing)} is not on ${date}. Nothing was deleted.`);
+  }
+  const { status, payload } = await callEvents('DELETE', { search: `?id=${encodeURIComponent(id)}` });
+  if (status === 404) throw httpError(404, 'No task has that id. It may be deleted already: read the calendar again for the ids.');
+  if (status >= 300) throw httpError(status, payload.error || 'Could not delete the task.');
+  return { status: 'deleted', event: existing, text: `Deleted: ${describeTask(existing)}${repeats ? ', every date' : ''} (id: ${existing.id}).` };
+}
+
 async function writeAction(input) {
   const action = String(input.action || 'add').trim().toLowerCase();
   if (action === 'add') return addTask(input);
   if (action === 'picture' || action === 'set-picture' || action === 'set_picture') return setPicture(input);
-  throw httpError(400, 'Unknown action. Use add or picture.');
+  if (action === 'delete' || action === 'remove') return deleteTask(input);
+  throw httpError(400, 'Unknown action. Use add, picture or delete.');
 }
 
 // ---- MCP --------------------------------------------------------------------
@@ -488,6 +549,21 @@ const WRITE_TOOLS = [
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: 'delete_event',
+    title: 'Delete an event',
+    description: "Deletes an event from the calendar; it goes from the wall and the phones within a minute. Get the event's id from get_calendar. A repeating event needs `date` (only that date goes) or `series: true` (every date goes).",
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        date: { type: 'string', description: 'YYYY-MM-DD. For a repeating event: delete only this date. For a single event: optional, checked against its date.' },
+        series: { type: 'boolean', description: 'For a repeating event: true deletes every date of it.' }
+      }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   }
 ];
 
@@ -497,7 +573,7 @@ function mcpInstructions(level) {
     "Use get_calendar to see events (each has an id) and get_sofia_days for the days Sofia stays here.",
     `Times are local ${organizerTimeZone()} time.`,
     level === 'write'
-      ? 'add_event adds an event (family calendar unless scope is work or both) and set_event_picture gives one a picture from a public image link.'
+      ? 'add_event adds an event (family calendar unless scope is work or both), set_event_picture gives one a picture from a public image link, and delete_event deletes one by its id (a repeating one needs date or series).'
       : 'This key can only read.'
   ].join(' ');
 }
@@ -521,10 +597,10 @@ async function callTool(name, args, level) {
     ];
     return lines.filter(Boolean).join('\n');
   }
-  if (name === 'add_event' || name === 'set_event_picture') {
+  const writers = { add_event: addTask, set_event_picture: setPicture, delete_event: deleteTask };
+  if (Object.hasOwn(writers, name)) {
     if (level !== 'write') throw httpError(403, 'This key can only read.');
-    const outcome = name === 'add_event' ? await addTask(input) : await setPicture({ ...input, action: 'picture' });
-    return outcome.text;
+    return (await writers[name](input)).text;
   }
   throw Object.assign(new Error(`Unknown tool: ${name}`), { rpcCode: -32602 });
 }
@@ -621,7 +697,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const action = String(query.action || '').toLowerCase();
       if (action && action !== 'read') {
-        if (level !== 'write') throw httpError(403, 'This key can only read. Adding needs the write key (AI_API_KEY).');
+        if (level !== 'write') throw httpError(403, 'This key can only read. Changes need the write key (AI_API_KEY).');
         const outcome = await writeAction(query);
         if (wantsJson(query)) sendJson(res, outcome.status === 'added' ? 201 : 200, { ok: true, ...outcome });
         else sendText(res, outcome.status === 'added' ? 201 : 200, `${outcome.text}\n`);
@@ -655,19 +731,36 @@ export default async function handler(req, res) {
         return;
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Send one task as a JSON object.');
-      if (level !== 'write') throw httpError(403, 'This key can only read. Adding needs the write key (AI_API_KEY).');
+      if (level !== 'write') throw httpError(403, 'This key can only read. Changes need the write key (AI_API_KEY).');
       const outcome = await writeAction({ ...query, ...body });
       sendJson(res, outcome.status === 'added' ? 201 : 200, { ok: true, ...outcome });
       return;
     }
 
-    res.setHeader('Allow', 'GET, POST, OPTIONS');
-    throw httpError(405, 'Use GET to read or POST to add.');
+    // An HTTP DELETE is the delete action, with the id (and date or series)
+    // in the link or a JSON body.
+    if (req.method === 'DELETE') {
+      if (level !== 'write') throw httpError(403, 'This key can only read. Changes need the write key (AI_API_KEY).');
+      let body = {};
+      try {
+        const raw = await readBody(req);
+        body = raw.trim() ? JSON.parse(raw) : {};
+      } catch (error) {
+        if (error?.statusCode) throw error;
+        throw httpError(400, 'Send JSON, or put the id in the link.');
+      }
+      const outcome = await deleteTask({ ...query, ...(body && typeof body === 'object' && !Array.isArray(body) ? body : {}) });
+      sendJson(res, 200, { ok: true, ...outcome });
+      return;
+    }
+
+    res.setHeader('Allow', 'GET, POST, DELETE, OPTIONS');
+    throw httpError(405, 'Use GET to read, POST to add or change, DELETE to delete.');
   } catch (error) {
     const status = Number(error?.statusCode) || 500;
     if (status >= 500) console.error('AI link:', error);
     const message = error?.message || 'Something went wrong.';
-    if (req.method === 'POST' || wantsJson(query)) sendJson(res, status, { ok: false, error: message });
+    if (req.method === 'POST' || req.method === 'DELETE' || wantsJson(query)) sendJson(res, status, { ok: false, error: message });
     else sendText(res, status, `${message}\n`);
   }
 }
