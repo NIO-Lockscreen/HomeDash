@@ -5180,32 +5180,27 @@
 
     .mode-pill .mode-pill-sub { opacity: .78; font-weight: 850; }
 
-    /* The to-do list takes the weather card's place: by default in work mode,
-       and in family mode while the to-do chip is on. */
+    /* The to-do list opens in the big card's place (the hero) whenever it is
+       open: by default in work mode, and in family mode while the to-do chip
+       is on. The hero steps aside, so the list falls into its grid cell; with
+       no task today the screen keeps the two-column layout for it (see
+       renderDisplay). The weather card stays the weather. */
     .todo-panel { display: none; }
-
-    .kiosk-shell.todo-mode .weather-content,
-    .kiosk-shell.todo-mode .selected-event-panel,
-    .kiosk-shell.todo-mode canvas.weather-fx,
-    .kiosk-shell.todo-mode canvas.weather-spill { display: none !important; }
-
-    .kiosk-shell.todo-mode .weather-effect { opacity: .3; }
-    /* The card centres its weather; the list fills it from the top. */
-    .kiosk-shell.todo-mode .weather-card {
-      align-content: stretch;
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .kiosk-shell.daily-calendar-mode .todo-panel { display: none !important; }
+    .kiosk-shell.todo-mode .event-hero { display: none; }
 
     .kiosk-shell.todo-mode .todo-panel {
       position: relative;
-      z-index: 2;
+      z-index: 3;
       display: grid;
       grid-template-rows: auto minmax(0, 1fr) auto;
-      gap: 10px;
-      height: 100%;
+      gap: 12px;
+      min-width: 0;
       min-height: 0;
-      align-self: stretch;
+      padding: clamp(18px, 2.2vmin, 32px);
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      box-shadow: 0 12px 28px rgba(70, 58, 44, 0.08);
+      border-radius: var(--radius-xl);
       cursor: default;
     }
 
@@ -5227,23 +5222,6 @@
 
     .todo-head-actions { display: flex; gap: 8px; align-items: center; }
 
-    .todo-weather-mini {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 32px;
-      padding: 0 12px 0 9px;
-      border-radius: 999px;
-      border: 1px solid rgba(255,255,255,.75);
-      background: rgba(255,255,255,.62);
-      color: var(--ink);
-      font-size: 13px;
-      font-weight: 900;
-      cursor: pointer;
-    }
-
-    .todo-weather-mini .mini-ico { font-size: 17px; line-height: 1; }
-
     .todo-round-btn {
       width: 34px;
       height: 34px;
@@ -5261,6 +5239,13 @@
     }
 
     body.work-mode .todo-round-btn { background: var(--work); box-shadow: 0 8px 16px rgba(74,80,200,.28); }
+    .todo-round-btn.is-close,
+    body.work-mode .todo-round-btn.is-close {
+      background: rgba(255,255,255,.82);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      box-shadow: 0 6px 14px rgba(70,58,44,.06);
+    }
 
     .todo-list {
       display: grid;
@@ -6279,7 +6264,6 @@
         </div>
         <div id="selectedEventPanel" class="selected-event-panel" aria-live="polite"></div>
         <div id="dailyCalendarPanel" class="daily-calendar-panel" aria-live="polite"></div>
-        <div id="todoPanel" class="todo-panel" role="region" aria-label="To-do list"></div>
       </article>
     </section>
 
@@ -6297,6 +6281,9 @@
         <div id="heroBack" class="hero-face hero-back"></div>
       </div>
     </section>
+
+    <!-- The to-do list, in the big card's place while it is open. -->
+    <section id="todoPanel" class="todo-panel" role="region" aria-label="To-do list"></section>
 
     <section class="upcoming-card">
       <canvas id="upcomingFx" class="upcoming-fx" aria-hidden="true"></canvas>
@@ -10919,10 +10906,13 @@
       if (adminMode) return;
       const { daily, main, upcoming, allUpcomingCount, upcomingPage, maxUpcomingPage, upcomingLimit, hiddenRepeatsCount, hiddenRepeatsVisible } = getDisplayEvents();
       const hasMainEvent = Boolean(main);
-      els.displayView.classList.toggle('no-daily', !hasMainEvent);
+      // An open to-do list takes the big card's place, so the screen keeps the
+      // two-column layout for it even on a day with no task to show.
+      const todoShown = todoPanelShown();
+      els.displayView.classList.toggle('no-daily', !hasMainEvent && !todoShown);
       els.displayView.classList.toggle('daily-calendar-mode', Boolean(hasMainEvent && state.dailyCalendarMode));
       state.weatherFocusDate = main ? new Date(main.date || main.start) : new Date();
-      els.displayView.classList.toggle('todo-mode', todoPanelShown(hasMainEvent));
+      els.displayView.classList.toggle('todo-mode', todoShown);
       renderWeather();
       renderDailyCalendarPanel();
       renderTodoPanel();
@@ -11641,7 +11631,6 @@
         && document.visibilityState === 'visible'
         && !els.displayView.classList.contains('hidden')
         && !els.displayView.classList.contains('daily-calendar-mode')
-        && !els.displayView.classList.contains('todo-mode')
         // The canvases are drawn in screen pixels; the docked calendar is scaled.
         && !(phoneApp.open && phoneApp.docked)
         && !els.weatherCard.classList.contains('show-selected-event')
@@ -18164,7 +18153,6 @@ Cancel = choose whether to delete the whole series.`);
       // picking an upcoming task.
       if (state.dailyCalendarMode) return false;
       if (els.weatherCard?.classList.contains('show-selected-event')) return false;
-      if (els.displayView?.classList.contains('todo-mode')) return false;
       return true;
     }
 
@@ -22272,8 +22260,11 @@ Cancel = choose whether to delete the whole series.`);
       return { open, done, openCount: items.filter(item => !item.done).length };
     }
 
-    function todoPanelShown(hasMainEvent) {
-      if (hasMainEvent && state.dailyCalendarMode) return false;
+    // The list stands in the big card's place, so a day or task picked by hand
+    // (selectedDayKey) is shown there instead until the screen goes home again.
+    // The day selector in the weather card no longer competes with it.
+    function todoPanelShown() {
+      if (state.selectedDayKey) return false;
       if (state.cardPanelOverride) return state.cardPanelOverride === 'todo';
       return workMode.on;
     }
@@ -22329,13 +22320,6 @@ Cancel = choose whether to delete the whole series.`);
         </button>`;
     }
 
-    function weatherMiniHtml() {
-      const icon = els.weatherIcon?.textContent?.trim() || '';
-      const temp = els.weatherTemp?.textContent?.trim() || '';
-      if (!icon && !temp) return '';
-      return `<button class="todo-weather-mini" type="button" data-todo-weather aria-label="Show the weather"><span class="mini-ico" aria-hidden="true">${htmlEscape(icon)}</span>${htmlEscape(temp)}</button>`;
-    }
-
     function renderTodoPanel() {
       const panel = document.getElementById('todoPanel');
       if (!panel || adminMode) return;
@@ -22369,8 +22353,8 @@ Cancel = choose whether to delete the whole series.`);
         <div class="todo-head">
           <div class="todo-title">${title}</div>
           <div class="todo-head-actions">
-            ${weatherMiniHtml()}
             <button class="todo-round-btn" type="button" data-todo-add aria-label="Add a to-do">+</button>
+            <button class="todo-round-btn is-close" type="button" data-todo-close aria-label="Close the to-do list">×</button>
           </div>
         </div>
         <div class="todo-list">${addRow}${rows}${empty}</div>
@@ -22428,7 +22412,16 @@ Cancel = choose whether to delete the whole series.`);
       // to undo.
       const fallback = workMode.on ? 'todo' : 'weather';
       state.cardPanelOverride = panel === fallback ? null : panel;
-      if (panel === 'todo' && state.dailyCalendarMode) state.dailyCalendarMode = false;
+      if (panel === 'todo') {
+        // Opening the list is a choice of its own: a day or task picked before
+        // gives way, so the list opens where the big card is.
+        state.selectedDayKey = null;
+        state.selectedInstanceId = null;
+        state.heroEventFlipped = false;
+        state.selectedEventFlipped = false;
+        stopSelectedDayCycle();
+        state.dailyCalendarMode = false;
+      }
       state.todoAddOpen = false;
       state.todoConfirmDeleteId = '';
       flushTodoChanges();
@@ -22462,8 +22455,8 @@ Cancel = choose whether to delete the whole series.`);
         holdTimer = null;
       };
       panel.addEventListener('pointerdown', event => {
-        // The weather card behind opens the weekly forecast on a tap, and the
-        // page opens the month view on a hold; neither belongs to the list.
+        // The page opens the month view on a hold; that does not belong to the
+        // list.
         event.stopPropagation();
         holdFired = false;
         cancelHold();
@@ -22544,7 +22537,7 @@ Cancel = choose whether to delete the whole series.`);
           renderClockChips();
           return;
         }
-        if (event.target.closest('[data-todo-weather]')) setCardPanel('weather');
+        if (event.target.closest('[data-todo-close]')) setCardPanel('weather');
       });
       panel.addEventListener('keydown', event => {
         if (event.key === 'Enter' && event.target.id === 'todoAddInput') {

@@ -866,8 +866,8 @@ in family mode; nothing in the page can survive that.
   ring and a *Work* tag on the big photo, an indigo dot in the month view, a
   *Work* chip in the admin list. On their own they look like any task. Sofia's
   pink ring wins on a task that is both.
-- **The to-do list takes the weather card's place** (see below), with a small
-  weather pill to flip back to the weather.
+- **The to-do list is open by default, in the big card's place** (see below);
+  × or the chip closes it for the big task photo.
 - **Notes follow the mode too** (see *Notes*): family notes in family mode,
   work notes in work mode, both with the family calendar shown.
 - **On the phone**: a *Work* pill by the clock, *Create a new work task*, and
@@ -1024,10 +1024,13 @@ family mode shows family and both; a screen in work mode shows work and both
 ### On the wall
 
 - A chip under the date says how many are open (*3 to do*). Tap it and the list
-  takes the weather card's place; tap it again, or the small weather pill in the
-  list's header, for the weather. In work mode the list is the card's home
-  content and the weather is the one you flip to. The idle reset puts the
-  card back to its mode's home.
+  opens **in the big card's place** (where today's task photo is), always, even
+  on a day with no task: the screen then keeps its two-column layout for it.
+  The weather card stays the weather. Tap the chip again, or **×** in the
+  list's header, to close it. Opening the list sets aside a day or task picked
+  before; picking a day or task while the list is open shows that in the big
+  card until the screen goes home again. In work mode the list is open by
+  default. The idle reset puts the screen back to its mode's home.
 - **Tap a row** to tick it off (and again to put it back). The circle pops and
   the text is struck through; the row moves to the done ones a moment later.
 - **+** opens a field at the top (the touch keyboard comes up), with Family /
