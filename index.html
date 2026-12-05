@@ -846,10 +846,11 @@
        Weather that leaves the card.
 
        Two canvases, both drawn by one animation loop (weatherFx in the
-       script). #weatherFx lies inside the card, in front of the readout: the
-       water that fills the bottom when it rains, the snow that piles up.
-       Both stop just below the lowest line of text, so the readout stays
-       dry; behind the frosted hourly table they could hardly be seen. #weatherSpill lies in the dashboard frame itself, over
+       script). #weatherFx lies inside the card, over the sky but behind the
+       readout and the hourly table: the water that fills the bottom when it
+       rains, the snow that piles up and the flakes falling. Both rise up
+       behind the hourly table's hours, at most to the first hour in view
+       (see wxFillHeight), and lie behind its frosted glass. #weatherSpill lies in the dashboard frame itself, over
        the weather card but under every other card, and only ever draws
        outside the weather card: water that leaks out through the bottom
        edge, snowflakes that drift out, mist that pours over the edge, the
@@ -869,12 +870,14 @@
        the browser keeps only up and down. */
     .upcoming-card.is-swipeable { touch-action: pan-y; }
 
+    /* z-index 1, as the sky (.weather-effect), and after it in the page, so
+       it is drawn over the sky and under the readout (z-index 2). */
     .weather-card > canvas.weather-fx {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
-      z-index: 3;
+      z-index: 1;
       pointer-events: none;
       opacity: 0;
       transition: opacity 900ms ease;
@@ -1309,12 +1312,31 @@
 
     .hourly-table {
       display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
       gap: 0;
+      min-height: 0;
       border: 1px solid rgba(87, 78, 67, 0.10);
       border-radius: clamp(14px, 1.35vmin, 20px);
       overflow: hidden;
       background: rgba(255,255,255,.34);
       backdrop-filter: blur(8px);
+    }
+
+    /* Every hour left of the day is here; the card shows as many as fit and
+       the rest scroll up under the head (wheel, finger, or the wheel anywhere
+       on the card: see bindTileWheel). No scrollbar on the wall: the last
+       row fades out while there are more below. */
+    .hourly-body {
+      position: relative; /* the rows' offsetTop is measured from here */
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+    }
+    .hourly-body::-webkit-scrollbar { display: none; }
+    .hourly-body.has-more {
+      -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 18px), rgba(0,0,0,.25));
+      mask-image: linear-gradient(180deg, #000 calc(100% - 18px), rgba(0,0,0,.25));
     }
 
     .hourly-row {
@@ -1329,7 +1351,7 @@
       font-size: clamp(11px, .86vw, 15px);
     }
 
-    .hourly-row:first-child { border-top: 0; }
+    .hourly-head { border-top: 0; }
 
     .hourly-head {
       color: rgba(47,43,39,.66);
@@ -3824,7 +3846,6 @@
       font-size: clamp(9px, .72vw, 12px);
     }
     .kiosk-shell:not(.no-daily) .hourly-icon { font-size: clamp(13px, 1.05vw, 18px); }
-    .kiosk-shell:not(.no-daily) .hourly-row:nth-child(n+7) { display: none; }
 
     .weather-overlay,
     .danger-overlay {
@@ -9565,6 +9586,7 @@
       if (adminMode) return;
       maybeReloadForNewDeployment();
       if (Date.now() - state.lastInteractionAt < IDLE_RESET_MS) return;
+      scrollHoursToStart();
       // Already home: restart the window instead of re-rendering every check.
       if (isHomeView()) {
         noteInteraction();
@@ -10901,6 +10923,95 @@
       }, true);
     }
 
+    // --- The mouse wheel over a tile --------------------------------------------
+    //
+    // The wheel anywhere over a tile scrolls what that tile has to scroll, not
+    // only with the pointer right over the list itself: the hours on the
+    // weather card, the note on a task's back (small card or big), the to-do
+    // list. Over a list that can still scroll that way the browser does it, as
+    // always. Over the Upcoming strip the wheel turns its page, as the ‹ ›
+    // arrows and a swipe do: down or right for the next tasks.
+    const TILE_SCROLLERS = '.selected-event-scroll, .hero-back-scroll, .hourly-body, .todo-list, .selected-event-back';
+    const WHEEL_PAGE_STEP = 50;       // px of wheel that turn the Upcoming page
+    const WHEEL_PAGE_QUIET_MS = 300;  // one flick (and a trackpad's glide) turns one page
+    const upcomingWheel = { sum: 0, at: 0, lockedUntil: 0 };
+
+    function wheelPx(delta, event) {
+      if (event.deltaMode === 1) return delta * 32;                        // lines
+      if (event.deltaMode === 2) return delta * window.innerHeight * 0.8;  // pages
+      return delta;
+    }
+
+    function canScrollY(element, dy) {
+      if (!(element instanceof HTMLElement)) return false;
+      const room = element.scrollHeight - element.clientHeight;
+      if (room < 1 || !/(auto|scroll)/.test(getComputedStyle(element).overflowY)) return false;
+      return dy > 0 ? element.scrollTop < room - 1 : element.scrollTop > 0;
+    }
+
+    function shownInTile(element) {
+      if (!element.getClientRects().length) return false;
+      // The big card's back is laid out behind its front until it is turned.
+      return !element.closest('.hero-back') || els.heroEvent?.classList.contains('is-flipped');
+    }
+
+    function onTileWheel(event) {
+      if (event.ctrlKey || !event.deltaY) return; // a pinch, or sideways
+      const tile = event.target.closest?.('.weather-card, .event-hero, .todo-panel');
+      if (!tile) return;
+      const dy = wheelPx(event.deltaY, event);
+      for (let node = event.target; node && node !== tile; node = node.parentElement) {
+        if (canScrollY(node, dy)) return;
+      }
+      const scroller = Array.from(tile.querySelectorAll(TILE_SCROLLERS))
+        .find(element => shownInTile(element) && canScrollY(element, dy));
+      if (!scroller) return;
+      event.preventDefault();
+      scroller.scrollTop += dy;
+    }
+
+    function onUpcomingWheel(event) {
+      if (event.ctrlKey) return;
+      const sideways = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+      const delta = wheelPx(sideways ? event.deltaX : event.deltaY, event);
+      if (!delta) return;
+      // When the wheel moved, not when this page got round to it: on a busy
+      // page the rest of a glide arrives late, in a burst, and must not look
+      // like a new flick. (event.timeStamp and performance.now() share a clock.)
+      const now = event.timeStamp || performance.now();
+      // The rest of the flick that just turned the page turns nothing.
+      if (now < upcomingWheel.lockedUntil) {
+        upcomingWheel.lockedUntil = now + WHEEL_PAGE_QUIET_MS;
+        event.preventDefault();
+        return;
+      }
+      const { upcomingPage, maxUpcomingPage } = getDisplayEvents();
+      const next = upcomingPage + Math.sign(delta);
+      // Nothing that way: the page itself may scroll (a narrow window).
+      if (!maxUpcomingPage || next < 0 || next > maxUpcomingPage) {
+        upcomingWheel.sum = 0;
+        return;
+      }
+      event.preventDefault();
+      if (now - upcomingWheel.at > 400 || Math.sign(upcomingWheel.sum) !== Math.sign(delta)) upcomingWheel.sum = 0;
+      upcomingWheel.at = now;
+      upcomingWheel.sum += delta;
+      if (Math.abs(upcomingWheel.sum) < WHEEL_PAGE_STEP) return;
+      upcomingWheel.sum = 0;
+      state.upcomingPage = next;
+      noteInteraction();
+      renderDisplay();
+      // Counted from when the new page is drawn: drawing it can take longer
+      // than the quiet time itself on the wall's tablet.
+      upcomingWheel.lockedUntil = performance.now() + WHEEL_PAGE_QUIET_MS;
+    }
+
+    function bindTileWheel() {
+      if (adminMode || !els.displayView) return;
+      els.displayView.addEventListener('wheel', onTileWheel, { passive: false });
+      els.upcomingGrid?.closest('.upcoming-card')?.addEventListener('wheel', onUpcomingWheel, { passive: false });
+    }
+
     function renderDisplay() {
       renderTentView();
       if (adminMode) return;
@@ -11323,20 +11434,28 @@
         .filter(cover => cover.r > cover.l && cover.b > cover.t);
       // How far the lowest fully visible line of the readout sits above the
       // bottom of the card. Water and snow stop below it.
+      // Hours scrolled out of the table's view do not count.
       let textBottom = 0;
+      const hoursBottom = els.weatherContent?.querySelector('.hourly-body')?.getBoundingClientRect().bottom ?? Infinity;
       els.weatherContent?.querySelectorAll('.weather-desc, .forecast-day, .hourly-title, .hourly-row').forEach(element => {
         const rect = element.getBoundingClientRect();
         if (!rect.height) return;
+        const inBody = element.parentElement?.classList.contains('hourly-body');
+        if (inBody && rect.top >= hoursBottom) return;
         const font = parseFloat(getComputedStyle(element).fontSize) || 14;
-        const bottomOfText = Math.min(rect.bottom, rect.top + rect.height / 2 + font * 0.62) - cardRect.top;
+        const bottomOfText = Math.min(rect.bottom, rect.top + rect.height / 2 + font * 0.62, inBody ? hoursBottom : Infinity) - cardRect.top;
         if (bottomOfText > H) return;
         textBottom = Math.max(textBottom, bottomOfText);
       });
+      // From the bottom of the card up to the first hour in view on the hourly
+      // table: water and snow, lying behind the table, may rise that far.
+      const hoursRect = els.weatherContent?.querySelector('.hourly-body')?.getBoundingClientRect();
       fx.geo = {
         W,
         H,
         dpr,
         textSafe: textBottom ? Math.max(0, H - textBottom) : H * 0.12,
+        hoursSafe: hoursRect?.height ? Math.max(0, cardRect.bottom - hoursRect.top) : 0,
         radius: parseFloat(getComputedStyle(card).borderTopLeftRadius) || 20,
         sx: ox - left,
         sy: oy - top,
@@ -11551,8 +11670,8 @@
           + wxRand(-0.035, 0.035);
       }
       // Its highest point under the readout is exactly the full height, so a
-      // full pile meets the lowest line of text and no more. Only right at
-      // the card's sides, where there is no text, is it banked up higher.
+      // full pile reaches the first hour in view on the hourly table (behind
+      // it) and no more. Only right at the card's sides is it banked up higher.
       let peak = 0;
       for (let index = 0; index < WX_SNOW_COLS; index++) peak = Math.max(peak, profile[index]);
       for (let index = 0; index < WX_SNOW_COLS; index++) {
@@ -11706,10 +11825,36 @@
 
     // --- Water ---------------------------------------------------------
 
-    function wxWaterMaxPx() {
+    // How high water and snow rise before the card runs over. They used to
+    // stop below the lowest line of text (the "base" heights below), when they
+    // were drawn in front of the readout. Now they lie behind it, so they rise
+    // on behind the hours of the hourly table (not its head, nor anything
+    // above it), up to 30% of the card or WX_FILL_MAX_PX. They rise as fast,
+    // in pixels a second, as they did to the old height: stepWater and
+    // stepSnow scale their fill by wxFillSlowdown, so filling higher takes
+    // longer before it runs over.
+    const WX_FILL_MAX_SHARE = 0.3;
+    const WX_FILL_MAX_PX = 120;
+
+    function wxFillHeight(base, band) {
       const g = weatherFx.geo;
-      // Waves and the surface band rise about 8px above the level itself.
+      const behindHours = Math.min(g.H * WX_FILL_MAX_SHARE, WX_FILL_MAX_PX, g.hoursSafe - band);
+      return Math.max(base, behindHours);
+    }
+
+    // Waves and the surface band rise about 8px above the level itself.
+    function wxWaterBasePx() {
+      const g = weatherFx.geo;
       return Math.min(g.H * 0.13, Math.max(14, g.textSafe - 8));
+    }
+
+    function wxWaterMaxPx() {
+      return wxFillHeight(wxWaterBasePx(), 8);
+    }
+
+    // How many times longer a fill takes than to the old height.
+    function wxFillSlowdown(maxPx, basePx) {
+      return basePx > 0 ? Math.max(1, maxPx / basePx) : 1;
     }
 
     function startWaterLeak() {
@@ -11771,7 +11916,8 @@
       const fx = weatherFx;
       const w = fx.water;
       const g = fx.geo;
-      const fillS = WX_WATER_FILL_S * (fx.effect === 'drizzle' ? 1.5 : fx.effect === 'thunder' ? 0.85 : 1) / Math.max(0.3, fx.intensity);
+      const fillS = WX_WATER_FILL_S * (fx.effect === 'drizzle' ? 1.5 : fx.effect === 'thunder' ? 0.85 : 1) / Math.max(0.3, fx.intensity)
+        * wxFillSlowdown(wxWaterMaxPx(), wxWaterBasePx());
       const fill = 1 / fillS;
       w.phaseT += dt;
       w.slosh = Math.max(0, w.slosh - dt * 0.5);
@@ -12217,10 +12363,15 @@
     // --- Snow ----------------------------------------------------------
 
     // The profile rises to about 1.0 under the readout and banks up higher
-    // only at the card's sides, where there is no text.
-    function wxSnowMaxPx() {
+    // only at the card's sides, where there is no text. How high, see
+    // wxFillHeight.
+    function wxSnowBasePx() {
       const g = weatherFx.geo;
-      return Math.round(Math.min(g.H * 0.13, Math.max(12, g.textSafe - 3)));
+      return Math.min(g.H * 0.13, Math.max(12, g.textSafe - 3));
+    }
+
+    function wxSnowMaxPx() {
+      return Math.round(wxFillHeight(wxSnowBasePx(), 3));
     }
 
     function startSnowSift() {
@@ -12255,7 +12406,7 @@
       if (fx.blast) blastSnowPile();
 
       if (s.phase === 'fill') {
-        const rate = fx.speed * fx.intensity / WX_SNOW_FILL_S;
+        const rate = fx.speed * fx.intensity / (WX_SNOW_FILL_S * wxFillSlowdown(wxSnowMaxPx(), wxSnowBasePx()));
         let total = 0;
         for (let index = 0; index < WX_SNOW_COLS; index++) {
           s.cols[index] = Math.min(s.profile[index], s.cols[index] + rate * s.profile[index] * dt);
@@ -15930,11 +16081,12 @@
         };
       }).filter(item => !Number.isNaN(item.date) && dateKey(item.date) === focusKey && (!isToday || item.date >= new Date(now.getTime() - 30 * 60 * 1000)));
 
-      const compact = els.displayView && !els.displayView.classList.contains('no-daily');
-      const rows = items.slice(0, compact ? 5 : 8);
+      // Every hour left of the day: the card shows what fits, the rest
+      // scroll (see .hourly-body).
+      const rows = items;
       if (!rows.length) {
         const label = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(chosenDate);
-        els.hourlyWeather.innerHTML = `<div class="hourly-title">No hourly weather available for ${htmlEscape(label)}</div>`;
+        setHourlyWeatherHtml(`<div class="hourly-title">No hourly weather available for ${htmlEscape(label)}</div>`, focusKey);
         return;
       }
 
@@ -15942,20 +16094,72 @@
         ? 'Weather through today'
         : `Weather for ${new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' }).format(chosenDate)}`;
 
-      els.hourlyWeather.innerHTML = `
+      setHourlyWeatherHtml(`
         <div class="hourly-title">${htmlEscape(label)}</div>
         <div class="hourly-table">
           <div class="hourly-row hourly-head"><div>Time</div><div>Weather</div><div>Temp</div><div class="hourly-rain">Rain</div></div>
+          <div class="hourly-body">
           ${rows.map(item => `
-            <div class="hourly-row">
+            <div class="hourly-row" data-hour="${htmlEscape(item.date.toISOString())}">
               <div>${new Intl.DateTimeFormat(undefined, { hour: '2-digit', hour12: false }).format(item.date)}</div>
               <div class="hourly-icon" title="${htmlEscape(weatherCodeToText(item.code))}">${weatherCodeToIcon(item.code, item.isDay)}</div>
               <div class="hourly-temp">${item.temp}°</div>
               <div class="hourly-rain">${Number.isFinite(item.rain) ? `${Math.round(item.rain)}%` : '—'}</div>
             </div>
           `).join('')}
+          </div>
         </div>
-      `;
+      `, focusKey);
+    }
+
+    // The table is drawn again every minute (renderDisplay), which would
+    // throw a scrolled table back to its first hour under the reader's
+    // pointer. The same table is left alone; a changed one for the same day
+    // (a new hour, a new forecast) keeps the hour that was at the top.
+    // Another day starts at its first hour.
+    const hourlyDrawn = { day: '', html: '' };
+
+    function setHourlyWeatherHtml(html, dayKey) {
+      const box = els.hourlyWeather;
+      const oldBody = box.querySelector('.hourly-body');
+      if (hourlyDrawn.day === dayKey && hourlyDrawn.html === html) {
+        if (oldBody) markHourlyMore(oldBody);
+        return;
+      }
+      let topHour = '';
+      let offset = 0;
+      const scrolled = hourlyDrawn.day === dayKey && oldBody ? oldBody.scrollTop : 0;
+      if (scrolled > 0) {
+        const top = Array.from(oldBody.children).find(row => row.offsetTop + row.offsetHeight > scrolled);
+        topHour = top?.dataset.hour || '';
+        offset = top ? scrolled - top.offsetTop : 0;
+      }
+      box.innerHTML = html;
+      hourlyDrawn.day = dayKey;
+      hourlyDrawn.html = html;
+      const body = box.querySelector('.hourly-body');
+      if (!body) return;
+      if (scrolled > 0) {
+        // The same hour at the top, or, if that hour has gone, as far down.
+        const row = topHour && Array.from(body.children).find(item => item.dataset.hour === topHour);
+        body.scrollTop = row ? row.offsetTop + offset : scrolled;
+      }
+      body.addEventListener('scroll', () => markHourlyMore(body), { passive: true });
+      markHourlyMore(body);
+      // Its size is only known once the card has been laid out.
+      requestAnimationFrame(() => markHourlyMore(body));
+    }
+
+    function markHourlyMore(body) {
+      body.classList.toggle('has-more', body.scrollTop + body.clientHeight < body.scrollHeight - 2);
+    }
+
+    // Back to the hour now, when the wall goes home after being left alone.
+    function scrollHoursToStart() {
+      const body = els.hourlyWeather?.querySelector('.hourly-body');
+      if (!body || !body.scrollTop) return;
+      body.scrollTop = 0;
+      markHourlyMore(body);
     }
 
     function renderWeather() {
@@ -24309,6 +24513,7 @@ Cancel = choose whether to delete the whole series.`);
         });
       }
       bindUpcomingSwipe();
+      bindTileWheel();
 
       if (els.heroEvent) {
         els.heroEvent.addEventListener('click', async event => {

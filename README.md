@@ -532,8 +532,28 @@ cards follow the finger and give only a little at either end; let go past
 about 60 px and the page turns, with the new cards sliding in from that side,
 otherwise they spring back. An up-and-down drag is left alone, the tap that
 ends a swipe does not open a task, and a mouse drag does nothing (a mouse has
-the arrows). With reduced motion on, the page turns without the slide. The
+the arrows and the wheel, below). With reduced motion on, the page turns without the slide. The
 code is `bindUpcomingSwipe` in `index.html`.
+
+## The mouse wheel over a tile
+
+With the pointer anywhere over a tile, the wheel scrolls what that tile has to
+scroll, not only with the pointer right over the list:
+
+- **Weather**: the hourly table holds every hour left of the day (all 24 for
+  another day). The card shows as many as fit under the table's head and the
+  rest scroll up under it, by wheel or finger. While there are more below, the
+  last row fades out. The minute-by-minute redraw keeps the hour that was at
+  the top; going home after five minutes alone scrolls back to the hour now.
+- **A task's back** (the small card or the big one): the note and the email
+  reminder card.
+- **The to-do list.**
+- **Upcoming**: the wheel turns the page, as the ‹ › arrows do: down (or
+  right) for the next tasks, up (or left) for the ones before. One flick turns
+  one page, a trackpad's glide included.
+
+Over a list that can still scroll that way, the browser scrolls it as always.
+The code is `bindTileWheel` in `index.html`.
 
 ## YouTube from your phone
 
@@ -910,7 +930,7 @@ work mode, with or without the family calendar shown.
 ## The AI link
 
 One link lets an AI read the calendar and Sofia's days, and, with the write
-key, add events and pictures: a chat you paste the link into, an agent, a
+key, add and delete events and give them pictures: a chat you paste the link into, an agent, a
 Custom GPT, or Claude / ChatGPT through MCP.
 
 ```txt
@@ -923,7 +943,7 @@ Add these in Vercel → Settings → Environment Variables, then redeploy:
 
 | Variable | Does |
 | --- | --- |
-| `AI_API_KEY` | Reads **and writes** (adds events and pictures). |
+| `AI_API_KEY` | Reads **and writes** (adds and deletes events, sets pictures). |
 | `AI_READ_KEY` | Optional. Only reads: give this one to an AI that should not change anything. |
 
 Each must be at least 16 characters; make them random, for instance with
@@ -985,7 +1005,32 @@ or, for an AI that can only open links,
 - **A picture for a task already there**: POST
   `{"action": "picture", "id": "<id>", "imageUrl": "…"}` (or
   `action=picture&id=…&image=…` in the link). The id is the one the read gives.
-- Nothing can be deleted or edited otherwise through the link.
+- Nothing else about a task can be edited through the link; it can be deleted
+  (below).
+
+### Deleting
+
+With `AI_API_KEY`, a task is deleted by the id the read gives:
+`/api/ai?key=…&action=delete&id=<id>` in the link, POST
+`{"action": "delete", "id": "<id>"}`, or an HTTP `DELETE` to
+`/api/ai?key=…&id=<id>`. It goes through `/api/events` like a delete from the
+phone, so the screens and the email reminders follow.
+
+- **A repeating task needs one more word**, so an AI that meant one Monday
+  cannot wipe the whole series: `date=2026-12-07` deletes only that date (as
+  *delete only this occurrence* on the phone; the other dates stay), and
+  `series=1` (`"series": true`) deletes every date. A bare id answers what to
+  add and deletes nothing.
+- A `date` that the task is not on is refused, for a single task too: a mixed-up
+  id deletes nothing.
+- Deleting what is already gone answers *No task has that id* (404); a date
+  already taken out answers that and changes nothing. A read right after a
+  delete can still show the task for up to a minute (the read cache).
+- The read key cannot delete.
+
+Before this, the link had no delete at all: an AI that added test events could
+not take them out again, and every way it tried (an unknown action, an HTTP
+DELETE, `/api/events` without the PIN) was refused.
 
 A write goes through `/api/events` itself, run in the same function with the
 admin PIN, so it gets every guard a save from the phone gets: the confirmed
@@ -998,7 +1043,8 @@ or read stops the add before anything is saved.
 The same link is an MCP server (Streamable HTTP, stateless JSON), so it can be
 added as a custom connector in Claude or ChatGPT with the key in its URL. Its
 tools: `get_calendar`, `get_sofia_days` and, with the write key,
-`add_event` and `set_event_picture`. The read key lists only the first two.
+`add_event`, `set_event_picture` and `delete_event` (`id`, and `date` or
+`series` for a repeating event). The read key lists only the first two.
 
 ### Costs
 
@@ -1325,9 +1371,16 @@ The weather card paints an ambience layer (`#weatherEffect`) behind the readout:
 Every sky now has something that leaves the weather card. Four canvases, drawn
 by one animation loop (`weatherFx` in the script), sit on top of the CSS sky:
 
-- `#weatherFx` is inside the card, in front of the readout. Water and snow on it
-  stop just below the lowest line of text that is fully on the card, so the
-  readout stays dry. (Behind the frosted hourly table they could hardly be seen.)
+- `#weatherFx` is inside the card, over the sky but **behind the readout and the
+  hourly table**: the water filling the bottom, the snow piling up and the
+  falling flakes lie behind the table's frosted glass, so they never cover an
+  hour. Since they no longer cover anything, they fill higher than they used
+  to: up behind the table's hours to the first hour in view (never behind its
+  head or above it), at most 30% of the card or 120 px. They rise exactly as
+  fast as before, in pixels a second, so they take longer to fill (rain on
+  the small card: about 11 minutes instead of 2½) before they run over. With
+  no hourly table on the card they stop where they used to, below the lowest
+  line of text.
 - `#weatherSpill` lies in the dashboard frame, over the weather card but under
   every other card (clock, photo, Upcoming), and is clipped so it only ever
   paints outside the weather card. Something crossing the card edge is drawn on
