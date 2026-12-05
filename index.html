@@ -1451,10 +1451,22 @@
 
     .hero-back-detail {
       white-space: pre-wrap;
-      overflow: auto;
       color: var(--ink);
       font-weight: 760;
       line-height: 1.42;
+    }
+
+    /* The note and the email reminder card share one scroll region, as on the
+       small card's back (.selected-event-scroll). The email card used to sit
+       in a row of its own that could not shrink, so a tall one pushed the
+       buttons off the bottom and nothing on the back could scroll. */
+    .hero-back-scroll {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      display: grid;
+      align-content: start;
+      gap: clamp(10px, 1.2vmin, 16px);
       padding-right: 4px;
     }
 
@@ -9402,8 +9414,10 @@
             ${heroScopeToggleHtml(event)}
           </div>
           <h2 class="hero-back-title">${htmlEscape(event.title)}</h2>
-          <div class="hero-back-detail">${htmlEscape(eventDetailsText(event))}</div>
-          ${emailReminderStatusHtml(event, 'hero')}
+          <div class="hero-back-scroll">
+            <div class="hero-back-detail">${htmlEscape(eventDetailsText(event))}</div>
+            ${emailReminderStatusHtml(event, 'hero')}
+          </div>
           <div class="hero-back-actions">
             <button class="tiny-btn done" type="button" data-hero-complete="${htmlEscape(event._instanceId)}">${event._completed ? 'Undo complete' : 'Mark complete'}</button>
             <button class="tiny-btn" type="button" data-hero-edit="${htmlEscape(event._sourceId || event.id)}">Change date / edit</button>
@@ -9624,8 +9638,12 @@
         .sort((a, b) => new Date(a.start) - new Date(b.start));
     }
 
+    // A day or task picked by hand, today's included, is not the home view:
+    // startSelectedDayCycle() rotates that day from the moment it was picked.
+    // Left running, this cycle kept its own beat and swapped the task just
+    // tapped for another one a second or two later.
     function isShowingTodayHome() {
-      if (state.selectedDayKey && state.selectedDayKey !== dateKey(new Date())) return false;
+      if (state.selectedDayKey) return false;
       if (!state.selectedInstanceId) return true;
       const picked = occurrenceByInstanceId(state.selectedInstanceId);
       return !picked || sameDay(picked.date || new Date(picked.start), new Date());
@@ -17837,7 +17855,9 @@ Cancel = choose whether to delete the whole series.`);
           return;
         }
 
+        // Back to today's own rotation; the picked day's one stops with it.
         state.selectedDayKey = null;
+        stopSelectedDayCycle();
         state.dailyCalendarMode = !state.dailyCalendarMode;
         if (state.dailyCalendarMode) {
           // Force a fresh fetch whenever the calendar is opened so that events
