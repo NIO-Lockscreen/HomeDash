@@ -6230,6 +6230,44 @@
     }
 
     .wx-ticker-section { display: grid; gap: 8px; }
+
+    /* ------------------------------------------------------------------
+       Icon buttons.
+
+       The icon is an SVG drawn around the middle of its own 24×24 box
+       (ICON_PATHS in the script), and the button centres that box, so the
+       icon sits dead in the middle of a round button. A text glyph (+ × ‹ ›
+       ⌄) cannot: it sits on the font's baseline, so it landed below or
+       beside the middle, by a different amount in every font.
+       ------------------------------------------------------------------ */
+    .icon {
+      display: block;
+      width: var(--icon-size, 16px);
+      height: var(--icon-size, 16px);
+      flex: 0 0 auto;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    .icon-btn {
+      display: inline-grid;
+      place-items: center;
+      padding: 0;
+      line-height: 0;
+    }
+
+    .todo-round-btn { --icon-size: 17px; }
+    .upcoming-arrow { --icon-size: 16px; }
+    .config-close { --icon-size: 18px; }
+    .month-nav-btn { --icon-size: 21px; }
+    .reminder-menu-chevron { --icon-size: 15px; }
+    .cs-chevron { --icon-size: 17px; display: inline-grid; place-items: center; }
+    #wxDebugClose { width: 36px; --icon-size: 15px; }
+    .tiny-btn.todo-add-cancel { width: 32px; height: 32px; flex: 0 0 auto; --icon-size: 13px; }
   </style>
 </head>
 <body>
@@ -6368,7 +6406,7 @@
             <span class="phone-reminder-menu-title">To-do list</span>
             <span id="adminTodoSubtitle" class="reminder-menu-toggle-subtitle">Shown on the wall. Tap a circle to tick it off.</span>
           </span>
-          <span class="fold-head-right"><span id="adminTodoCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true">⌄</span></span>
+          <span class="fold-head-right"><span id="adminTodoCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 8.75 12 15.25l6.5-6.5"/></svg></span></span>
         </button>
         <div id="adminTodoBody" class="admin-fold-body"></div>
       </section>
@@ -6378,7 +6416,7 @@
             <span id="adminStockTitle" class="phone-reminder-menu-title">Stock pictures</span>
             <span id="adminStockSubtitle" class="reminder-menu-toggle-subtitle">Default photos for words that come up again and again.</span>
           </span>
-          <span class="fold-head-right"><span id="adminStockCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true">⌄</span></span>
+          <span class="fold-head-right"><span id="adminStockCount" class="fold-count"></span><span class="reminder-menu-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 8.75 12 15.25l6.5-6.5"/></svg></span></span>
         </button>
         <div id="adminStockBody" class="admin-fold-body"></div>
       </section>
@@ -6389,7 +6427,7 @@
               <span class="phone-reminder-menu-title">Reminder menu</span>
               <span class="reminder-menu-toggle-subtitle">Tap to show weekly and end-of-day email options.</span>
             </span>
-            <span id="reminderMenuChevron" class="reminder-menu-chevron" aria-hidden="true">⌄</span>
+            <span id="reminderMenuChevron" class="reminder-menu-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 8.75 12 15.25l6.5-6.5"/></svg></span>
           </button>
         </div>
         <div id="phoneReminderMenuBody" class="phone-reminder-menu-body">
@@ -6585,13 +6623,13 @@
   <div id="monthOverlay" class="month-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="monthTitle">
     <section class="month-modal">
       <div class="month-head">
-        <button id="monthPrevBtn" class="month-nav-btn" type="button" aria-label="Previous month">‹</button>
+        <button id="monthPrevBtn" class="month-nav-btn icon-btn" type="button" aria-label="Previous month"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.25 5.5 8.75 12l6.5 6.5"/></svg></button>
         <div>
           <h2 id="monthTitle" class="month-title">Month</h2>
           <div id="monthSubtitle" class="month-subtitle">Blue days show when your daughter is with you. Tap a blue period to adjust it.</div>
         </div>
-        <button id="monthNextBtn" class="month-nav-btn" type="button" aria-label="Next month">›</button>
-        <button id="monthCloseBtn" class="config-close" type="button" aria-label="Close month view">×</button>
+        <button id="monthNextBtn" class="month-nav-btn icon-btn" type="button" aria-label="Next month"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.75 5.5 15.25 12l-6.5 6.5"/></svg></button>
+        <button id="monthCloseBtn" class="config-close icon-btn" type="button" aria-label="Close month view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
 
       <div class="month-weekdays" aria-hidden="true">
@@ -6649,7 +6687,7 @@
           <h2 id="configTitle" class="config-title">Organizer<br>Config</h2>
           <div class="config-subtitle">Opened from the Settings button inside Month view. Configure local dashboard settings here.</div>
         </div>
-        <button id="configCloseBtn" class="config-close" type="button" aria-label="Close config">×</button>
+        <button id="configCloseBtn" class="config-close icon-btn" type="button" aria-label="Close config"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
 
       <div class="config-grid">
@@ -6685,7 +6723,7 @@
           <h2 id="weatherOverlayTitle" class="weather-modal-title">Weekly weather</h2>
           <div class="weather-modal-subtitle">Tap the weather card again any time to open this view.</div>
         </div>
-        <button id="weatherOverlayCloseBtn" class="config-close" type="button" aria-label="Close weekly weather">×</button>
+        <button id="weatherOverlayCloseBtn" class="config-close icon-btn" type="button" aria-label="Close weekly weather"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div id="weatherWeeklyList" class="weather-weekly-list"></div>
     </section>
@@ -6698,7 +6736,7 @@
           <h2 id="dangerTitle" class="config-title">Delete<br>Everything</h2>
           <div class="config-subtitle">This hidden menu is opened by holding the Home Organizer title. It deletes all tasks/events from the shared Home Organizer calendar.</div>
         </div>
-        <button id="dangerCloseBtn" class="config-close" type="button" aria-label="Close delete menu">×</button>
+        <button id="dangerCloseBtn" class="config-close icon-btn" type="button" aria-label="Close delete menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div class="config-grid">
         <section class="config-section">
@@ -6728,7 +6766,7 @@
         <div class="wx-debug-title">Q panel</div>
         <div id="wxDebugHint" class="wx-debug-hint">Q or Esc closes</div>
       </div>
-      <button id="wxDebugClose" type="button" aria-label="Close the Q panel">×</button>
+      <button id="wxDebugClose" class="icon-btn" type="button" aria-label="Close the Q panel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
     </div>
     <section id="wxModeSection" class="wx-mode-section" aria-label="Mode">
       <div class="wx-debug-label">Mode · this screen</div>
@@ -6846,7 +6884,7 @@
       <div class="video-player-head">
         <div class="video-player-title">YouTube</div>
         <button id="videoPlayerNewLinkBtn" class="btn secondary" type="button">Another video</button>
-        <button id="videoPlayerCloseBtn" class="config-close" type="button" aria-label="Close video">×</button>
+        <button id="videoPlayerCloseBtn" class="config-close icon-btn" type="button" aria-label="Close video"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div class="video-player-stage">
         <div id="videoPlayerFrame" class="video-player-frame"></div>
@@ -6864,7 +6902,7 @@
           <h2 id="videoQrTitle" class="config-title">Send a video</h2>
           <div class="config-subtitle">Scan with your phone, then paste a YouTube link.</div>
         </div>
-        <button id="videoQrCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
+        <button id="videoQrCloseBtn" class="config-close icon-btn" type="button" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div id="videoQrCode" class="video-qr-code" role="img" aria-label="QR code for sending a video"></div>
       <div id="videoQrStatus" class="status-line video-qr-status" role="status"></div>
@@ -6881,7 +6919,7 @@
           <h2 id="calSettingsTitle" class="config-title">Calendar settings</h2>
           <div id="calSettingsSubtitle" class="config-subtitle">Both switches belong to this screen.</div>
         </div>
-        <button id="calSettingsCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
+        <button id="calSettingsCloseBtn" class="config-close icon-btn" type="button" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div class="config-grid cs-view-main">
         <section class="config-section cs-frame-section">
@@ -6908,7 +6946,7 @@
               <span class="cs-row-label">All birthdays</span>
               <span id="csBirthdayNext" class="config-help"></span>
             </span>
-            <span class="cs-row-end"><span id="csBirthdayCount" class="fold-count"></span><span class="cs-chevron" aria-hidden="true">›</span></span>
+            <span class="cs-row-end"><span id="csBirthdayCount" class="fold-count"></span><span class="cs-chevron" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.75 5.5 15.25 12l-6.5 6.5"/></svg></span></span>
           </button>
         </section>
       </div>
@@ -6924,7 +6962,7 @@
         <div>
           <h2 id="notesViewTitle" class="config-title">Notes</h2>
         </div>
-        <button id="notesViewCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
+        <button id="notesViewCloseBtn" class="config-close icon-btn" type="button" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
       </div>
       <div id="notesViewList" class="notes-view-list"></div>
     </section>
@@ -10790,6 +10828,21 @@
 
 
 
+    // Icons for icon buttons, each drawn around the middle of a 24×24 box, so
+    // a button that centres the box centres the icon (see .icon in the CSS).
+    // The same paths are written out in the page's own markup.
+    const ICON_PATHS = {
+      plus: 'M12 5.5v13M5.5 12h13',
+      close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
+      left: 'M15.25 5.5 8.75 12l6.5 6.5',
+      right: 'M8.75 5.5 15.25 12l-6.5 6.5',
+      down: 'M5.5 8.75 12 15.25l6.5-6.5'
+    };
+
+    function iconSvg(name) {
+      return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON_PATHS[name]}"/></svg>`;
+    }
+
     function renderUpcomingPager(total, page, maxPage, upcomingLimit = getUpcomingDisplayLimit(), hiddenRepeatsCount = 0, hiddenRepeatsVisible = false) {
       if (!els.upcomingPager) return;
       const showLoadHiddenButton = hiddenRepeatsCount > 0 && !hiddenRepeatsVisible && page >= maxPage;
@@ -10806,9 +10859,9 @@
         ? `<button class="upcoming-load-hidden" type="button" data-load-hidden-repeats>Load hidden repeats · ${hiddenRepeatsCount}</button>`
         : '';
       els.upcomingPager.innerHTML = `
-        <button class="upcoming-arrow" type="button" data-upcoming-page="prev" ${page <= 0 ? 'disabled' : ''} aria-label="Previous upcoming tasks">‹</button>
+        <button class="upcoming-arrow icon-btn" type="button" data-upcoming-page="prev" ${page <= 0 ? 'disabled' : ''} aria-label="Previous upcoming tasks">${iconSvg('left')}</button>
         ${pageCount}
-        <button class="upcoming-arrow" type="button" data-upcoming-page="next" ${page >= maxPage ? 'disabled' : ''} aria-label="Next upcoming tasks">›</button>
+        <button class="upcoming-arrow icon-btn" type="button" data-upcoming-page="next" ${page >= maxPage ? 'disabled' : ''} aria-label="Next upcoming tasks">${iconSvg('right')}</button>
         ${loadHiddenButton}
       `;
     }
@@ -22542,7 +22595,7 @@ Cancel = choose whether to delete the whole series.`);
           <div class="todo-add-line">
             <input class="todo-add-input" id="todoAddInput" maxlength="120" placeholder="What needs doing?" autocomplete="off" enterkeyhint="done" />
             <button class="tiny-btn done" type="button" data-todo-add-save>Add</button>
-            <button class="tiny-btn" type="button" data-todo-add-cancel aria-label="Cancel">×</button>
+            <button class="tiny-btn icon-btn todo-add-cancel" type="button" data-todo-add-cancel aria-label="Cancel">${iconSvg('close')}</button>
           </div>
           ${workModeUnlocked() ? scopeSegHtml(addScope, { attr: 'data-todo-add-scope' }) : ''}
         </div>` : '';
@@ -22557,8 +22610,8 @@ Cancel = choose whether to delete the whole series.`);
         <div class="todo-head">
           <div class="todo-title">${title}</div>
           <div class="todo-head-actions">
-            <button class="todo-round-btn" type="button" data-todo-add aria-label="Add a to-do">+</button>
-            <button class="todo-round-btn is-close" type="button" data-todo-close aria-label="Close the to-do list">×</button>
+            <button class="todo-round-btn icon-btn" type="button" data-todo-add aria-label="Add a to-do">${iconSvg('plus')}</button>
+            <button class="todo-round-btn icon-btn is-close" type="button" data-todo-close aria-label="Close the to-do list">${iconSvg('close')}</button>
           </div>
         </div>
         <div class="todo-list">${addRow}${rows}${empty}</div>
