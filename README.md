@@ -523,6 +523,21 @@ This version is tuned to use far fewer Vercel Blob operations:
 
 Tapping the clock opens the day selector in the left card. Picking a day there shows that day's task in the big hero panel on the right, and the selector **stays up** with the picked day outlined, so the next day is one tap away. The task is deliberately not repeated in the left card. If a day holds several tasks the selector shows the count and the hero cycles through them; flipping the hero gives complete / edit / delete for whichever one is showing. Tapping the clock again returns to today and brings the weather back.
 
+## Links in a task's note or place
+
+A web address in a task's note or place is a link: on the front of the big
+task card (over the photo), on its back, and in the task sheet the phone and
+the admin list open. A tap opens it in a new tab; on the card it does not turn
+the card over. `https://…`, `http://…` and `www.…` addresses count (a `www.`
+one opens as `https://`). The full stop or comma after an address in a
+sentence stays outside the link, and a `)` stays inside when the address opened
+one. Everything else in the text is escaped as before. The code is
+`linkifyText` in `index.html`.
+
+Not linked: the rows of the admin list (each row is one button that opens the
+task sheet, where the link is) and the tent slideshow, whose place line is cut
+to one line and sits under a swipe.
+
 ## Paging Upcoming by swiping
 
 When there are more upcoming tasks than fit, the ‹ › arrows by the count turn

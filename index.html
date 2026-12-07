@@ -1478,6 +1478,20 @@
       line-height: 1.42;
     }
 
+    /* Web addresses in a task's note or place (linkifyText): blue and
+       underlined on the light card backs, white and underlined over the
+       photo, and a long address breaks instead of running off the card. */
+    .text-link {
+      color: #2c6496;
+      text-decoration: underline;
+      text-decoration-thickness: max(1px, .07em);
+      text-underline-offset: .18em;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+    .event-copy .text-link { color: inherit; }
+    .text-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 3px; }
+
     /* The note and the email reminder card share one scroll region, as on the
        small card's back (.selected-event-scroll). The email card used to sit
        in a row of its own that could not shrink, so a tall one pushed the
@@ -8557,6 +8571,40 @@
       }[char]));
     }
 
+    // A task's note or place as HTML, with every web address in it a link that
+    // opens in a new tab. Everything else is escaped as htmlEscape does. Only
+    // http(s):// and www. addresses count, and the punctuation a sentence puts
+    // after an address ("see https://x.no.") stays outside the link; a ")"
+    // stays inside when the address opened one, as Wikipedia links do.
+    const TEXT_LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+
+    function linkifyText(value) {
+      const text = String(value || '');
+      let html = '';
+      let last = 0;
+      for (const match of text.matchAll(TEXT_LINK_RE)) {
+        let link = match[0];
+        const isWww = /^www\./i.test(link);
+        // "foo.www.no" or "me@www.no" is not an address that starts at www.
+        if (isWww && /[\w.@/-]/.test(text[match.index - 1] || '')) continue;
+        while (/[.,;:!?)\]}]$/.test(link)) {
+          if (link.endsWith(')') && (link.match(/\(/g) || []).length >= (link.match(/\)/g) || []).length) break;
+          link = link.slice(0, -1);
+        }
+        let href;
+        try {
+          href = new URL(isWww ? `https://${link}` : link).href;
+        } catch {
+          continue;
+        }
+        if (!/^https?:\/\/[^/]/i.test(link) && !isWww) continue;
+        html += htmlEscape(text.slice(last, match.index));
+        html += `<a class="text-link" href="${htmlEscape(href)}" target="_blank" rel="noopener noreferrer">${htmlEscape(link)}</a>`;
+        last = match.index + link.length;
+      }
+      return html + htmlEscape(text.slice(last));
+    }
+
 
 
     function normalizeReminderEmail(value) {
@@ -9406,7 +9454,7 @@
       if (heroWork) els.heroKicker.insertAdjacentHTML('beforeend', '<span class="kicker-work">Work</span>');
       els.heroEvent.classList.toggle('is-work', heroWork);
       els.heroTitle.textContent = event.title;
-      els.heroLocation.textContent = event.location || event.note || 'Shared calendar task';
+      els.heroLocation.innerHTML = linkifyText(event.location || event.note || 'Shared calendar task');
       els.heroEvent.classList.toggle('is-flipped', state.heroEventFlipped);
       const sofia = isSofiaEvent(event);
       els.heroEvent.classList.toggle('is-sofia', sofia);
@@ -9423,7 +9471,7 @@
           </div>
           <h2 class="hero-back-title">${htmlEscape(event.title)}</h2>
           <div class="hero-back-scroll">
-            <div class="hero-back-detail">${htmlEscape(eventDetailsText(event))}</div>
+            <div class="hero-back-detail">${linkifyText(eventDetailsText(event))}</div>
             ${emailReminderStatusHtml(event, 'hero')}
           </div>
           <div class="hero-back-actions">
@@ -9463,7 +9511,7 @@
               <div class="selected-event-copy">
                 <div class="selected-event-kicker">${htmlEscape(dayLabel)} · ${htmlEscape(timeLabel)}${repeat ? ` · ${htmlEscape(repeat)}` : ''}</div>
                 <h2 class="selected-event-title">${htmlEscape(first.title)}</h2>
-                <div class="selected-event-meta">${htmlEscape(first.location || first.note || 'Shared calendar event')}</div>
+                <div class="selected-event-meta">${linkifyText(first.location || first.note || 'Shared calendar event')}</div>
                 ${otherEvents.length ? `
                   <div class="selected-event-list">
                     ${otherEvents.map(event => `<button class="tiny-btn" type="button" data-selected-pick="${htmlEscape(event._instanceId)}">${htmlEscape(formatTime(new Date(event.start), false))} · ${htmlEscape(event.title)}</button>`).join('')}
@@ -9476,7 +9524,7 @@
               <div class="selected-event-kicker">Task details</div>
               <h2 class="selected-event-title">${htmlEscape(first.title)}</h2>
               <div class="selected-event-scroll">
-                <div class="selected-event-detail">${htmlEscape(details)}</div>
+                <div class="selected-event-detail">${linkifyText(details)}</div>
                 ${emailReminderStatusHtml(first, 'selected')}
               </div>
               <div class="selected-event-actions">
@@ -17664,13 +17712,13 @@ Cancel = choose whether to delete the whole series.`);
           <span class="event-thumb"><img alt="" src="${htmlEscape(event.imageUrl || placeholderFor(sourceId, event.title))}" style="${imageFocusStyle(event)}" data-fallback-seed="${htmlEscape(sourceId)}" data-fallback-label="${htmlEscape(event.title)}"></span>
           <div>
             <div class="task-action-title">${htmlEscape(event.title)}</div>
-            <div class="task-action-meta">${htmlEscape(dateText)}${event.location ? ` · ${htmlEscape(event.location)}` : ''}</div>
+            <div class="task-action-meta">${htmlEscape(dateText)}${event.location ? ` · ${linkifyText(event.location)}` : ''}</div>
             ${reminderText}
             ${recurringText}
           </div>
           <button class="btn secondary" type="button" data-action-close>Close</button>
         </div>
-        <div class="task-action-note">${htmlEscape(noteText)}</div>
+        <div class="task-action-note">${linkifyText(noteText)}</div>
         <div class="task-action-controls">
           <label>
             Change date/time
