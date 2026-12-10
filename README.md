@@ -1096,7 +1096,16 @@ family mode shows family and both; a screen in work mode shows work and both
   the text is struck through; the row moves to the done ones a moment later.
 - **+** opens a field at the top (the touch keyboard comes up), with Family /
   Work / Both once work mode has been used on that screen. Enter or **Add** adds.
-- **Hold a row** for **Delete** / **Keep**.
+- **Hold a row** (about ¾ of a second) to edit it. The row opens in place,
+  with its text in a field and the touch keyboard up, Family / Work / Both
+  once work mode has been used on that screen, and **Delete**, **Cancel** and
+  **Save**. Enter saves and Escape cancels. A tap beside the open row puts it
+  away unsaved; on another row that is all the tap does, so nothing is ticked
+  off by mistake. Emptying the text and saving does nothing: Delete is there
+  for that. If the item is changed on another screen while it is open, the
+  field follows as long as nothing has been typed into it; if it is deleted
+  elsewhere, the open row goes away. Moving an item to a list the screen does
+  not show (Work on a family screen) takes it off that screen's list.
 - Ticked-off items stay on the wall, struck through, for 12 hours or until
   **Clear done**, which clears the ones that screen shows.
 - Like completing a task, this needs the admin PIN saved on the wall.

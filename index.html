@@ -5371,7 +5371,21 @@
     .todo-scope.is-family { color: #6b4a2c; background: rgba(200,127,78,.14); }
     .todo-scope.is-both { color: #4b3d6b; background: linear-gradient(90deg, rgba(74,80,200,.12), rgba(200,127,78,.18)); }
 
-    .todo-row-actions { display: inline-flex; gap: 6px; }
+    /* A held row opens in place for editing. */
+    .todo-edit-row {
+      display: grid;
+      gap: 8px;
+      padding: 8px;
+      border-radius: 18px;
+      background: rgba(255,255,255,.95);
+      box-shadow: 0 0 0 2px rgba(47,43,39,.14), 0 8px 18px rgba(70,58,44,.10);
+    }
+
+    body.work-mode .todo-edit-row { box-shadow: 0 0 0 2px var(--work-line), 0 8px 18px rgba(74,80,200,.12); }
+    .todo-edit-row .todo-add-input { width: 100%; }
+    .todo-edit-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .todo-edit-actions-end { display: inline-flex; gap: 6px; }
+    .todo-edit-row .tiny-btn { min-height: 38px; padding: 0 16px; touch-action: manipulation; }
 
     .todo-foot {
       display: flex;
@@ -7154,7 +7168,12 @@
       cardPanelOverride: null,
       todoAddOpen: false,
       todoAddScope: '',
-      todoConfirmDeleteId: '',
+      // The wall's to-do row open for editing (held), what is typed in it, the
+      // text it opened with, and the list picked in it ('' = the item's own).
+      todoEditId: '',
+      todoEditDraft: '',
+      todoEditBase: '',
+      todoEditScope: '',
       adminTodoEditId: '',
       adminTodoDoneOpen: false,
       todoMenuExpanded: localStorage.getItem('homeOrganizerTodoMenuExpanded') === '1',
@@ -9597,6 +9616,7 @@
       if (phoneApp.open) return false;
       if (state.cardPanelOverride) return false;
       if (state.todoAddOpen) return false;
+      if (state.todoEditId) return false;
       if (state.selectedDayKey) return false;
       if (state.dailyCalendarMode) return false;
       if (state.upcomingPage) return false;
@@ -9624,7 +9644,7 @@
       state.hiddenRepeatingTasksVisibleUntil = 0;
       state.cardPanelOverride = null;
       state.todoAddOpen = false;
-      state.todoConfirmDeleteId = '';
+      clearWallTodoEdit();
       flushTodoChanges();
       clearTaskCardFlipBackTimer();
       clearSelectedDayPreview();
@@ -22180,6 +22200,7 @@ Cancel = choose whether to delete the whole series.`);
       state.upcomingPage = 0;
       state.cardPanelOverride = null;
       state.todoAddOpen = false;
+      clearWallTodoEdit();
       renderWorkModeControls();
       renderScopeField();
       // The mode is switched in the Q panel, so its ticker line follows.
@@ -22553,15 +22574,21 @@ Cancel = choose whether to delete the whole series.`);
 
     function todoRowHtml(item, { wall = true } = {}) {
       const justChecked = state.todoJustCheckedId === item.id && Date.now() - state.todoJustCheckedAt < 400;
-      if (wall && state.todoConfirmDeleteId === item.id) {
+      if (wall && state.todoEditId === item.id) {
+        // The field's value is set after the redraw, from todoEditDraft, so
+        // what is typed is never put in the markup and a keystroke never
+        // redraws the list.
         return `
-          <div class="todo-row is-confirm" data-todo-row="${htmlEscape(item.id)}">
-            <span class="todo-check" aria-hidden="true"></span>
-            <span class="todo-text">${htmlEscape(item.text)}</span>
-            <span class="todo-row-actions">
+          <div class="todo-edit-row" data-todo-editing="${htmlEscape(item.id)}">
+            <input class="todo-add-input" id="todoEditInput" maxlength="120" aria-label="Edit the to-do" autocomplete="off" enterkeyhint="done" />
+            ${workModeUnlocked() ? scopeSegHtml(state.todoEditScope || item.scope, { attr: 'data-todo-edit-scope' }) : ''}
+            <div class="todo-edit-actions">
               <button class="tiny-btn danger" type="button" data-todo-delete="${htmlEscape(item.id)}">Delete</button>
-              <button class="tiny-btn" type="button" data-todo-keep>Keep</button>
-            </span>
+              <span class="todo-edit-actions-end">
+                <button class="tiny-btn" type="button" data-todo-edit-cancel>Cancel</button>
+                <button class="tiny-btn done" type="button" data-todo-edit-save>Save</button>
+              </span>
+            </div>
           </div>`;
       }
       return `
@@ -22583,6 +22610,18 @@ Cancel = choose whether to delete the whole series.`);
         return;
       }
       const { open, done } = visibleTodos({ forWall: true });
+      if (state.todoEditId) {
+        const editing = [...open, ...done].find(item => item.id === state.todoEditId);
+        if (!editing) {
+          // Deleted, moved to a list this screen does not show, or gone from
+          // the wall's done ones: there is nothing left to edit.
+          clearWallTodoEdit();
+        } else if (editing.text !== state.todoEditBase && state.todoEditDraft === state.todoEditBase) {
+          // Changed on another screen while nothing had been typed here: follow it.
+          state.todoEditDraft = editing.text;
+          state.todoEditBase = editing.text;
+        }
+      }
       const title = workMode.on ? 'To do <span class="scope-suffix">· Work</span>' : 'To do';
       const addScope = state.todoAddScope || newTaskScope();
       const addRow = state.todoAddOpen ? `
@@ -22619,6 +22658,9 @@ Cancel = choose whether to delete the whole series.`);
       const input = document.getElementById('todoAddInput');
       const typing = input && document.activeElement === input;
       const typed = input ? input.value : '';
+      const editInput = document.getElementById('todoEditInput');
+      const editTyping = Boolean(editInput) && document.activeElement === editInput;
+      const editSelection = editTyping ? [editInput.selectionStart, editInput.selectionEnd] : null;
       const scrollTop = panel.querySelector('.todo-list')?.scrollTop || 0;
       panel.dataset.html = html;
       panel.innerHTML = html;
@@ -22633,6 +22675,86 @@ Cancel = choose whether to delete the whole series.`);
           fresh.setSelectionRange(fresh.value.length, fresh.value.length);
         }
       }
+      const freshEdit = document.getElementById('todoEditInput');
+      if (freshEdit) {
+        freshEdit.value = state.todoEditDraft;
+        if (editTyping) {
+          freshEdit.focus({ preventScroll: true });
+          freshEdit.setSelectionRange(...editSelection);
+        } else if (state.todoEditFocusPending) {
+          state.todoEditFocusPending = false;
+          focusWallTodoEdit();
+          revealInTodoList(freshEdit.closest('.todo-edit-row'));
+        }
+      }
+    }
+
+    function focusWallTodoEdit() {
+      const field = document.getElementById('todoEditInput');
+      if (!field || document.activeElement === field) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+
+    // Scrolls the list alone (never the page around it) so the open editor is
+    // in full view.
+    function revealInTodoList(element) {
+      const list = element?.closest('.todo-list');
+      if (!list) return;
+      const top = element.offsetTop - list.offsetTop;
+      const bottom = top + element.offsetHeight;
+      if (top < list.scrollTop) list.scrollTop = Math.max(0, top - 4);
+      else if (bottom > list.scrollTop + list.clientHeight - 22) list.scrollTop = bottom - list.clientHeight + 22;
+    }
+
+    function clearWallTodoEdit() {
+      state.todoEditId = '';
+      state.todoEditDraft = '';
+      state.todoEditBase = '';
+      state.todoEditScope = '';
+      state.todoEditFocusPending = false;
+    }
+
+    // Holding a row opens it in place: its text in a field (the touch keyboard
+    // comes up), its list, Delete, Cancel and Save.
+    function openWallTodoEdit(id) {
+      const item = effectiveTodos().items[id];
+      if (!item) return;
+      state.todoAddOpen = false;
+      state.todoEditId = id;
+      state.todoEditDraft = item.text;
+      state.todoEditBase = item.text;
+      state.todoEditScope = '';
+      state.todoEditFocusPending = true;
+      noteInteraction();
+      renderTodoPanel();
+    }
+
+    function closeWallTodoEdit() {
+      const field = document.getElementById('todoEditInput');
+      if (field && document.activeElement === field) field.blur();
+      clearWallTodoEdit();
+      renderTodoPanel();
+    }
+
+    function saveWallTodoEdit() {
+      const id = state.todoEditId;
+      const item = effectiveTodos().items[id];
+      if (!item) {
+        closeWallTodoEdit();
+        return;
+      }
+      const field = document.getElementById('todoEditInput');
+      const text = String(field ? field.value : state.todoEditDraft).replace(/\s+/g, ' ').trim();
+      if (!text) {
+        // An emptied row is not a delete: Delete is right there for that.
+        focusWallTodoEdit();
+        return;
+      }
+      const scope = state.todoEditScope || item.scope;
+      if ((text !== item.text || scope !== item.scope) && !queueTodoChange({ action: 'set', id, text, scope })) return;
+      closeWallTodoEdit();
+      renderClockChips();
     }
 
     function submitWallTodo() {
@@ -22675,7 +22797,7 @@ Cancel = choose whether to delete the whole series.`);
         state.dailyCalendarMode = false;
       }
       state.todoAddOpen = false;
-      state.todoConfirmDeleteId = '';
+      clearWallTodoEdit();
       flushTodoChanges();
       noteInteraction();
       renderDisplay();
@@ -22716,21 +22838,45 @@ Cancel = choose whether to delete the whole series.`);
         if (!row) return;
         holdTimer = setTimeout(() => {
           holdFired = true;
-          state.todoConfirmDeleteId = row.dataset.todoToggle;
-          renderTodoPanel();
+          openWallTodoEdit(row.dataset.todoToggle);
         }, 700);
       });
-      panel.addEventListener('pointerup', cancelHold);
+      panel.addEventListener('pointerup', () => {
+        cancelHold();
+        // Letting go of the hold is a tap of its own, so the field is focused
+        // again here: a touch keyboard that would not come up for the timer's
+        // focus comes up for this one.
+        if (holdFired && state.todoEditId) focusWallTodoEdit();
+      });
       panel.addEventListener('pointercancel', cancelHold);
       panel.addEventListener('pointermove', event => {
         if (Math.abs(event.movementX || 0) + Math.abs(event.movementY || 0) > 10) cancelHold();
       });
-      panel.addEventListener('contextmenu', event => event.preventDefault());
+      // The mouse events a browser makes up after the held touch would take
+      // the focus off the field and put the keyboard away again.
+      panel.addEventListener('mousedown', event => {
+        if (holdFired && !event.target.closest('input')) event.preventDefault();
+      });
+      // A field keeps its own long-press menu (paste and the like).
+      panel.addEventListener('contextmenu', event => {
+        if (!event.target.closest('input')) event.preventDefault();
+      });
+      panel.addEventListener('input', event => {
+        if (event.target.id === 'todoEditInput') state.todoEditDraft = event.target.value;
+      });
       panel.addEventListener('click', event => {
         event.stopPropagation();
         if (holdFired) {
           holdFired = false;
           return;
+        }
+        if (state.todoEditId && !event.target.closest('[data-todo-editing]')) {
+          // A tap beside the open row puts it away unsaved. On another row
+          // that is all it does, so nothing is ticked off by mistake; the
+          // buttons around the list still do their own thing.
+          const onRow = event.target.closest('[data-todo-toggle]');
+          closeWallTodoEdit();
+          if (onRow || !event.target.closest('button')) return;
         }
         const toggle = event.target.closest('[data-todo-toggle]')?.dataset.todoToggle;
         if (toggle) {
@@ -22748,18 +22894,28 @@ Cancel = choose whether to delete the whole series.`);
         }
         const del = event.target.closest('[data-todo-delete]')?.dataset.todoDelete;
         if (del) {
-          state.todoConfirmDeleteId = '';
-          queueTodoChange({ action: 'delete', id: del });
-          renderTodoPanel();
+          if (!queueTodoChange({ action: 'delete', id: del })) return;
+          closeWallTodoEdit();
           renderClockChips();
           return;
         }
-        if (event.target.closest('[data-todo-keep]')) {
-          state.todoConfirmDeleteId = '';
+        const editScope = event.target.closest('[data-todo-edit-scope]')?.dataset.todoEditScope;
+        if (editScope) {
+          state.todoEditScope = editScope;
           renderTodoPanel();
+          focusWallTodoEdit();
+          return;
+        }
+        if (event.target.closest('[data-todo-edit-save]')) {
+          saveWallTodoEdit();
+          return;
+        }
+        if (event.target.closest('[data-todo-edit-cancel]')) {
+          closeWallTodoEdit();
           return;
         }
         if (event.target.closest('[data-todo-add]')) {
+          clearWallTodoEdit();
           state.todoAddOpen = !state.todoAddOpen;
           state.todoAddScope = newTaskScope();
           state.todoAddFocusPending = state.todoAddOpen;
@@ -22800,6 +22956,11 @@ Cancel = choose whether to delete the whole series.`);
           state.todoAddOpen = false;
           renderTodoPanel();
         }
+        if (event.key === 'Enter' && event.target.id === 'todoEditInput') {
+          event.preventDefault();
+          saveWallTodoEdit();
+        }
+        if (event.key === 'Escape' && event.target.id === 'todoEditInput') closeWallTodoEdit();
       });
       // Anything still waiting goes out before the page sleeps or closes.
       document.addEventListener('visibilitychange', () => {
