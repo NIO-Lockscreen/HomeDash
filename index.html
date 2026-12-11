@@ -56,10 +56,11 @@
       overflow: hidden;
     }
 
-    /* For two frames after the screen has changed (repaintAfterScreenChange
-       in the script). Hidden under the gradients, it only has the browser
-       paint the whole page again. */
+    /* For one frame after the screen has changed (repaintPage in the
+       script): the page's background colour, hidden under the gradients,
+       and everything on it hidden, so the browser draws it all again. */
     html.screen-repaint { background-color: #f7f1e9; }
+    html.screen-repaint body { visibility: hidden; }
 
     button, input, textarea, select { font: inherit; }
 
@@ -84,7 +85,10 @@
          the remaining space, but the bottom row no longer collapses too far. */
       grid-template-rows: minmax(0, 1fr) clamp(246px, 26vmin, 330px);
       gap: clamp(16px, 2.1vmin, 30px);
-      backdrop-filter: blur(18px);
+      /* No backdrop blur: behind the frame lies only the page's smooth
+         gradient, which looks the same blurred. The blur made the frame,
+         nearly the whole screen, a layer of its own, the largest one on a
+         phone's screen. */
       overflow: hidden;
     }
 
@@ -19476,8 +19480,13 @@ Cancel = choose whether to delete the whole series.`);
       if (nuke.boom || nuke.trail.length || nuke.sparks.length || nuke.shards.length || nuke.shocks.length) {
         nuke.raf = requestAnimationFrame(nukeFrame);
       } else {
-        nuke.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        nuke.ctx.clearRect(0, 0, nuke.canvas.width, nuke.canvas.height);
+        // Done: the canvas lets go of its pixels, a whole window of them in
+        // a layer of its own, and is measured again when it is next needed.
+        nuke.canvas.width = 1;
+        nuke.canvas.height = 1;
+        nuke.w = 0;
+        nuke.h = 0;
+        nuke.winKey = '';
         nuke.clean = true;
       }
     }
@@ -24639,8 +24648,9 @@ Cancel = choose whether to delete the whole series.`);
     //   - SCREEN_RECHECK_MS later it is all measured once more, for a screen
     //     whose last change came without an event, or for sizes read while
     //     the page had not laid itself out on the new screen yet;
-    //   - after a change of screen the whole page is painted again, and the
-    //     wall, which never scrolls, is put back at the top;
+    //   - each of those two times, and whenever the page is shown again,
+    //     the whole page is drawn again (repaintPage), and the wall, which
+    //     never scrolls, is put back at the top;
     //   - on a Duo the window is also read every second, as the tent view
     //     and the layout switch do. A reading costs nothing.
     // Whether the page should be the wall or the phone app is the layout
@@ -24672,18 +24682,18 @@ Cancel = choose whether to delete the whole series.`);
       screenSettle.timer = null;
       screenSettle.candidate = null;
       screenSettle.appliedKey = reading.key;
-      refitToScreen({ newScreen: true });
+      refitToScreen({ repaint: true });
       clearTimeout(screenSettle.recheckTimer);
       screenSettle.recheckTimer = setTimeout(() => {
         screenSettle.recheckTimer = null;
         // Changed again since: that change settles first, and is checked
         // again in its turn.
         if (measureWindow().key !== screenSettle.appliedKey) checkScreenSettle();
-        else refitToScreen({ newScreen: false });
+        else refitToScreen({ repaint: true });
       }, SCREEN_RECHECK_MS);
     }
 
-    function refitToScreen({ newScreen }) {
+    function refitToScreen({ repaint }) {
       if (adminMode) return;
       fitKioskToScreen();
       // The cards, the clock face and the ticker, laid out for the new size.
@@ -24701,23 +24711,42 @@ Cancel = choose whether to delete the whole series.`);
           sizePhoneApp();
         }
       }
-      if (newScreen) repaintAfterScreenChange();
+      if (repaint) repaintPage();
     }
 
-    // Opening the Duo once left the page itself unpainted: only what lies in
-    // a layer of its own (the weather's pop-out layer, the edge panel, the
-    // screen buttons) showed, on white, although the cards were in their
-    // places. A change to the page's background colour, which the gradients
-    // on top hide, has the browser paint the whole page again; it is put
-    // back two frames later. Not while text is being typed: an on-screen
-    // keyboard resizes the window on some screens.
-    function repaintAfterScreenChange() {
-      if (isTypingIntoField(document.activeElement)) return;
+    // Opening the Duo has left parts of the page undrawn. First the whole
+    // page stayed white but for what lies in a layer of its own (the
+    // weather's pop-out layer, the edge panel, the screen buttons). Once the
+    // page's background was drawn again, the clock face and the weather
+    // readout stayed empty while the Upcoming strip, built anew, showed, and
+    // the hourly table showed only the blur behind it. What lies in a layer
+    // of its own seems to keep the picture it had, or none, until something
+    // in it changes. So the whole page is hidden for one frame and shown
+    // again, which has the browser draw every layer afresh, and the page's
+    // background colour is changed under its gradients for the page itself.
+    // Not while text is being typed: an on-screen keyboard resizes the
+    // window on some screens.
+    const REPAINT_FALLBACK_MS = 300;
+
+    function repaintPage() {
+      if (adminMode || isTypingIntoField(document.activeElement)) return;
+      // Not under a finger: a swipe or a pull carries on undisturbed.
+      if (tentView.drag || edgePanel.drag) return;
       const fixedWall = !matchMedia(PHONE_LIKE_QUERY).matches && !matchMedia(KIOSK_STACKED_QUERY).matches;
       if (fixedWall && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
       const root = document.documentElement;
+      if (root.classList.contains('screen-repaint')) return;
       root.classList.add('screen-repaint');
-      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('screen-repaint')));
+      // Shown again after one drawn frame. A hidden page draws no frames:
+      // the timer shows it all the same, and its return draws it again.
+      let shown = false;
+      const show = () => {
+        if (shown) return;
+        shown = true;
+        root.classList.remove('screen-repaint');
+      };
+      requestAnimationFrame(() => requestAnimationFrame(show));
+      setTimeout(show, REPAINT_FALLBACK_MS);
     }
 
     function watchScreenSettle() {
@@ -24730,15 +24759,22 @@ Cancel = choose whether to delete the whole series.`);
       screenSettle.recheckTimer = setTimeout(() => {
         screenSettle.recheckTimer = null;
         if (measureWindow().key !== screenSettle.appliedKey) checkScreenSettle();
-        else refitToScreen({ newScreen: afterLayoutSwitch });
+        else refitToScreen({ repaint: afterLayoutSwitch });
       }, SCREEN_RECHECK_MS);
       window.addEventListener('resize', checkScreenSettle);
       window.addEventListener('orientationchange', checkScreenSettle);
       window.addEventListener('pageshow', checkScreenSettle);
       window.visualViewport?.addEventListener?.('resize', checkScreenSettle);
       screen.orientation?.addEventListener?.('change', checkScreenSettle);
+      // Back on screen (the phone unlocked, the app brought back, the page
+      // shown again from the back/forward cache): drawn again as well.
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) checkScreenSettle();
+        if (document.hidden) return;
+        checkScreenSettle();
+        repaintPage();
+      });
+      window.addEventListener('pageshow', event => {
+        if (event.persisted) repaintPage();
       });
       // Opening or folding the phone can change only the pixel ratio, which
       // fires no resize.

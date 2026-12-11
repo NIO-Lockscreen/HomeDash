@@ -1403,11 +1403,26 @@ Once the window has held the same size and pixel ratio for 0.4 s, everything
 sized from it is measured again: the frame, the cards, the clock face, the
 edge panel, the weather canvases, the nuke's canvas, the ticker and the phone
 app on the wall. 1.5 s later it is all measured once more, for a change that
-came without an event or was read before the page had laid itself out. After
-a change of screen the whole page is painted again and the wall is put back at
-the top. On a Duo the window is also read every second. A page loaded by the
-layout switch (opening the phone from the phone app) is measured and painted
-again 1.5 s after it loads.
+came without an event or was read before the page had laid itself out. On a
+Duo the window is also read every second.
+
+**Drawn again.** With the page's background drawn again after an opening, the
+next one still left the clock face and the weather readout empty, while the
+Upcoming strip, built anew, showed, and the hourly table showed only the blur
+behind it. What lies in a layer of its own seems to keep the picture it had,
+or none, until something in it changes. So each of those two times, and
+whenever the page is shown again (unlocked, brought back, restored from the
+back/forward cache), the whole page is hidden for one frame and shown again,
+which has the browser draw every layer afresh, and the wall is put back at the
+top. Not while text is being typed, or during a swipe or a pull of the edge
+panel. A page loaded by the layout switch (opening the phone from the phone
+app) is measured and drawn again 1.5 s after it loads.
+
+**Fewer layers.** The frame no longer blurs what lies behind it: that is only
+the page's smooth gradient, which looks the same blurred, and the blur made
+the frame, nearly the whole screen, the largest layer of its own. And the
+nuke's canvas lets go of its pixels once a nuke is over, instead of keeping a
+whole window of them; it is measured again the next time.
 
 ## Weather effects
 
