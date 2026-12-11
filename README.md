@@ -1377,6 +1377,38 @@ wall, which is always `?admin=1`. Each switch is a fresh page load, so it
 spends one Blob read for the newest tasks, like any other load. Saves that are
 still on their way stay in the phone's queue and are sent after the reload.
 
+### Measured again once the new screen has settled
+
+Opening the Duo could leave the dashboard almost blank: white, with only the
+weather's clouds, the edge handle and the screen buttons, although the cards
+were in their places. A fold is a burst of sizes, and some sizes worked out
+during it stayed behind:
+
+- **The wall's frame.** It is sized in pixels at 3:2 from the window, but only
+  on windows wider than 980 px. Narrower, it kept whatever size it had been
+  given last, so a reading from the other screen, or a wrong one taken in the
+  middle of the change, stayed on the inner screen (about 890 px wide). The
+  frame then no longer fit and the phone zoomed out. Now it is always sized
+  from the window as it is now, and where the CSS decides (a phone-sized
+  window, or a narrow one with a mouse that stacks the cards) the old size is
+  taken away.
+- **The mini nuke.** When it goes off, its canvas is measured again from the
+  box it fills, so it has the screen's shape, and the mushroom, the shock
+  ring's reach and its speed are worked out from that. If the screen changes
+  while it is still going off, it is moved onto the new screen and stays on
+  the bottom edge. After the frame had been left too large it could go off
+  below the bottom of the screen.
+
+Once the window has held the same size and pixel ratio for 0.4 s, everything
+sized from it is measured again: the frame, the cards, the clock face, the
+edge panel, the weather canvases, the nuke's canvas, the ticker and the phone
+app on the wall. 1.5 s later it is all measured once more, for a change that
+came without an event or was read before the page had laid itself out. After
+a change of screen the whole page is painted again and the wall is put back at
+the top. On a Duo the window is also read every second. A page loaded by the
+layout switch (opening the phone from the phone app) is measured and painted
+again 1.5 s after it loads.
+
 ## Weather effects
 
 The whole dashboard lives in `index.html` — the `<style>` and `<script>` blocks inside it are what the browser runs. There is no separate bundle to edit. (Two exported copies, `script.js` and `inline.js`, used to sit next to it; nothing loaded them, and two bug fixes were accidentally applied only to those copies and never reached the app. They have been deleted — put dashboard changes in `index.html`.)

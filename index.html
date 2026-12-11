@@ -56,6 +56,11 @@
       overflow: hidden;
     }
 
+    /* For two frames after the screen has changed (repaintAfterScreenChange
+       in the script). Hidden under the gradients, it only has the browser
+       paint the whole page again. */
+    html.screen-repaint { background-color: #f7f1e9; }
+
     button, input, textarea, select { font: inherit; }
 
     .hidden { display: none !important; }
@@ -7403,12 +7408,45 @@
     if (adminMode && !isPhoneLike) document.body.classList.add('desktop-admin');
     if (adminMode && isPhoneLike) document.body.classList.add('phone-admin');
 
-    function fitKioskToScreen() {
-      if (adminMode || !els.displayView || window.innerWidth <= 980) return;
+    // The same test as the CSS that stacks the cards in a narrow window with
+    // a mouse (a PC window made small). There the CSS sizes the frame.
+    const KIOSK_STACKED_QUERY = '(max-width: 980px) and (pointer: fine)';
 
-      const margin = Math.max(8, Math.min(20, Math.min(window.innerWidth, window.innerHeight) * 0.014));
-      const availableW = Math.max(320, window.innerWidth - margin * 2);
-      const availableH = Math.max(320, window.innerHeight - margin * 2);
+    // The window as it is now, read fresh every time: its size, pixel ratio
+    // and shape. No size worked out earlier is trusted to still describe the
+    // screen, because the iPhone Duo moves an open page between two screens
+    // (see watchScreenSettle). The layout viewport, the box the wall is laid
+    // out in, so a pinch zoom (which changes innerWidth on an iPhone) does
+    // not count.
+    function measureWindow() {
+      const root = document.documentElement;
+      const w = Math.round(root.clientWidth || window.innerWidth || 0);
+      const h = Math.round(root.clientHeight || window.innerHeight || 0);
+      const dpr = window.devicePixelRatio || 1;
+      return { w, h, dpr, ratio: h ? w / h : 0, key: `${w}x${h}@${dpr}` };
+    }
+
+    // The wall's frame, held to the Surface's 3:2 and as large as fits, in
+    // pixels worked out from the window as it is now. Where the CSS decides
+    // (a phone-sized window hides the wall, a narrow one with a mouse stacks
+    // the cards) a size set for another screen is taken away. It used to be
+    // left in place whenever the window was 980 px wide or less, so a size
+    // from another screen could stay behind on the Duo's inner screen
+    // (about 890 px wide), which then only had the CSS units to go by.
+    function fitKioskToScreen() {
+      const shell = els.displayView;
+      if (adminMode || !shell) return;
+      if (matchMedia(PHONE_LIKE_QUERY).matches || matchMedia(KIOSK_STACKED_QUERY).matches) {
+        shell.style.width = '';
+        shell.style.height = '';
+        return;
+      }
+      const { w, h } = measureWindow();
+      if (!w || !h) return;
+
+      const margin = Math.max(8, Math.min(20, Math.min(w, h) * 0.014));
+      const availableW = Math.max(320, w - margin * 2);
+      const availableH = Math.max(320, h - margin * 2);
       const targetRatio = 3 / 2; // Surface Pro friendly.
 
       let width = availableW;
@@ -7418,8 +7456,10 @@
         width = height * targetRatio;
       }
 
-      els.displayView.style.width = `${Math.floor(width)}px`;
-      els.displayView.style.height = `${Math.floor(height)}px`;
+      const widthPx = `${Math.floor(width)}px`;
+      const heightPx = `${Math.floor(height)}px`;
+      if (shell.style.width !== widthPx) shell.style.width = widthPx;
+      if (shell.style.height !== heightPx) shell.style.height = heightPx;
     }
 
     // The clock, the date, the chips and the two week rows take their sizes
@@ -19069,6 +19109,9 @@ Cancel = choose whether to delete the whole series.`);
       dpr: 1,
       w: 0,
       h: 0,
+      // The window size the canvas was last measured at, to notice a change
+      // between frames without measuring the canvas every frame.
+      winKey: '',
       sprites: new Map(),
       boom: null,
       trail: [],
@@ -19081,7 +19124,14 @@ Cancel = choose whether to delete the whole series.`);
       clean: true
     };
 
-    function nukeCanvasReady() {
+    // The canvas is stretched over the whole window. Its pixels have to be
+    // the shape of the box it fills, or everything on it comes out squashed
+    // or stretched. So its size is read from that box itself, fresh: on every
+    // launch (fresh), once a new screen has settled (fitNukeToScreen), and
+    // whenever the window size or pixel ratio has changed since the last
+    // frame. The size it had before is never trusted: on the Duo it can be
+    // the other screen's.
+    function nukeCanvasReady({ fresh = false } = {}) {
       if (!els.edgePanel) return false;
       if (!nuke.canvas) {
         const canvas = document.createElement('canvas');
@@ -19090,20 +19140,60 @@ Cancel = choose whether to delete the whole series.`);
         els.edgePanel.insertBefore(canvas, els.edgePanel.querySelector('.edge-panel-dock'));
         nuke.canvas = canvas;
         nuke.ctx = canvas.getContext('2d');
+        fresh = true;
       }
       if (!nuke.ctx) return false;
       const dpr = Math.min(NUKE_MAX_DPR, window.devicePixelRatio || 1);
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const winKey = `${window.innerWidth}x${window.innerHeight}`;
+      if (!fresh && winKey === nuke.winKey && dpr === nuke.dpr) return true;
+      nuke.winKey = winKey;
+      // The box it is stretched over; the window where it has none (the edge
+      // panel hidden).
+      const w = nuke.canvas.clientWidth || window.innerWidth;
+      const h = nuke.canvas.clientHeight || window.innerHeight;
       if (dpr !== nuke.dpr) nuke.sprites.clear();
       if (w !== nuke.w || h !== nuke.h || dpr !== nuke.dpr) {
+        const was = { w: nuke.w, h: nuke.h };
         nuke.canvas.width = Math.max(1, Math.round(w * dpr));
         nuke.canvas.height = Math.max(1, Math.round(h * dpr));
         nuke.w = w;
         nuke.h = h;
         nuke.dpr = dpr;
+        nuke.clean = true;
+        if (was.w && was.h && (was.w !== w || was.h !== h)) moveNukeToNewSize(was.w, was.h);
       }
       return true;
+    }
+
+    // The screen changed under a nuke in flight (the Duo folded or opened):
+    // it is moved onto the new screen instead of going on with the old one's
+    // size. Along the bottom it keeps its place as a share of the width; it
+    // stays on the bottom edge, and so does everything thrown up from there.
+    function moveNukeToNewSize(oldW, oldH) {
+      const sx = nuke.w / oldW;
+      const dy = nuke.h - oldH;
+      const move = item => {
+        item.x *= sx;
+        item.y += dy;
+      };
+      nuke.trail.forEach(move);
+      nuke.sparks.forEach(move);
+      nuke.shards.forEach(move);
+      if (nuke.fallFrom) move(nuke.fallFrom);
+      const boom = nuke.boom;
+      if (!boom) return;
+      boom.skirt.forEach(move);
+      boom.x = wxClamp(boom.x * sx, 30, Math.max(30, nuke.w - 30));
+      boom.y = nuke.h;
+      boom.S = wxClamp(nuke.h * 0.34, 170, 440);
+      boom.diag = Math.hypot(nuke.w, nuke.h);
+      boom.speed = boom.diag * NUKE_WAVE_SPEED;
+    }
+
+    // Once a new screen has settled: the canvas measured again, and a nuke in
+    // flight moved onto it. Nothing to do before the first nuke.
+    function fitNukeToScreen() {
+      if (nuke.canvas) nukeCanvasReady({ fresh: true });
     }
 
     function nukeSprite(key, size, draw) {
@@ -19206,7 +19296,9 @@ Cancel = choose whether to delete the whole series.`);
     // Sets the mushroom off at x on the bottom edge of the screen. onDone is
     // called once the cloud starts to clear. False when nothing can be drawn.
     function launchNuke(x, onDone = null) {
-      if (!nukeCanvasReady()) return false;
+      // Measured again as it goes off: its size, the ring's reach and the
+      // shock wave's speed all come from the screen as it is now.
+      if (!nukeCanvasReady({ fresh: true })) return false;
       if (nuke.boom?.onDone) nuke.boom.onDone();
       const w = nuke.w;
       const h = nuke.h;
@@ -19272,6 +19364,8 @@ Cancel = choose whether to delete the whole series.`);
       nuke.shards.push(...nukeShards(x, h, S));
       nuke.fallFrom = null;
       nuke.boom = boom;
+      // Where the weather card is now, so the ring hits it where it stands.
+      if (weatherFx.running) measureWeatherFx();
       weatherFxBlast(x, h, boom.speed);
       rattleCards(boom);
       nukeLoop();
@@ -24526,6 +24620,143 @@ Cancel = choose whether to delete the whole series.`);
     }
 
     // ---------------------------------------------------------------------
+    // Everything measured again once a new screen has settled.
+    //
+    // The iPhone Duo keeps the same page open when it is folded or opened,
+    // and the window moves between the outer screen (about 466 × 678) and the
+    // inner one (about 890 × 626) in a burst of resizes, turns and
+    // pixel-ratio changes: some read while the screen is still changing,
+    // some with no event at all. Sizes worked out during that burst stayed
+    // behind: the wall's frame could keep a size from the other screen, the
+    // mini nuke drew on a canvas of the old shape, and opening the phone
+    // could leave the dashboard blank apart from the weather's pop-out
+    // layer, the edge handle and the screen buttons. So:
+    //   - once the window has held the same size and pixel ratio for
+    //     SCREEN_SETTLE_MS, everything sized from it is measured again from
+    //     the window as it is now: the wall's 3:2 frame, the cards, the clock
+    //     face, the edge panel, the weather canvases, the mini nuke's canvas,
+    //     the ticker and the phone app on the wall;
+    //   - SCREEN_RECHECK_MS later it is all measured once more, for a screen
+    //     whose last change came without an event, or for sizes read while
+    //     the page had not laid itself out on the new screen yet;
+    //   - after a change of screen the whole page is painted again, and the
+    //     wall, which never scrolls, is put back at the top;
+    //   - on a Duo the window is also read every second, as the tent view
+    //     and the layout switch do. A reading costs nothing.
+    // Whether the page should be the wall or the phone app is the layout
+    // switch's question (below): it reloads the page where the answer
+    // changes.
+    // ---------------------------------------------------------------------
+    const SCREEN_SETTLE_MS = 400;
+    const SCREEN_RECHECK_MS = 1500;
+    const SCREEN_CHECK_MS = 1000;
+    const screenSettle = { appliedKey: '', candidate: null, timer: null, recheckTimer: null };
+
+    function checkScreenSettle() {
+      const reading = measureWindow();
+      if (!reading.w || !reading.h) return;
+      if (reading.key === screenSettle.appliedKey) {
+        screenSettle.candidate = null;
+        clearTimeout(screenSettle.timer);
+        screenSettle.timer = null;
+        return;
+      }
+      const now = Date.now();
+      if (screenSettle.candidate?.key !== reading.key) screenSettle.candidate = { key: reading.key, since: now };
+      const wait = screenSettle.candidate.since + SCREEN_SETTLE_MS - now;
+      clearTimeout(screenSettle.timer);
+      if (wait > 0) {
+        screenSettle.timer = setTimeout(checkScreenSettle, wait);
+        return;
+      }
+      screenSettle.timer = null;
+      screenSettle.candidate = null;
+      screenSettle.appliedKey = reading.key;
+      refitToScreen({ newScreen: true });
+      clearTimeout(screenSettle.recheckTimer);
+      screenSettle.recheckTimer = setTimeout(() => {
+        screenSettle.recheckTimer = null;
+        // Changed again since: that change settles first, and is checked
+        // again in its turn.
+        if (measureWindow().key !== screenSettle.appliedKey) checkScreenSettle();
+        else refitToScreen({ newScreen: false });
+      }, SCREEN_RECHECK_MS);
+    }
+
+    function refitToScreen({ newScreen }) {
+      if (adminMode) return;
+      fitKioskToScreen();
+      // The cards, the clock face and the ticker, laid out for the new size.
+      renderDisplay();
+      fitClockFace();
+      if (els.edgePanel && !els.edgePanel.classList.contains('hidden')) placeEdgePanel();
+      if (weatherFx.running) measureWeatherFx();
+      fitNukeToScreen();
+      refitWeatherTicker();
+      if (phoneApp.open) {
+        if (phoneApp.docked) {
+          els.displayView.style.transition = '';
+          layoutPhoneDock();
+        } else {
+          sizePhoneApp();
+        }
+      }
+      if (newScreen) repaintAfterScreenChange();
+    }
+
+    // Opening the Duo once left the page itself unpainted: only what lies in
+    // a layer of its own (the weather's pop-out layer, the edge panel, the
+    // screen buttons) showed, on white, although the cards were in their
+    // places. A change to the page's background colour, which the gradients
+    // on top hide, has the browser paint the whole page again; it is put
+    // back two frames later. Not while text is being typed: an on-screen
+    // keyboard resizes the window on some screens.
+    function repaintAfterScreenChange() {
+      if (isTypingIntoField(document.activeElement)) return;
+      const fixedWall = !matchMedia(PHONE_LIKE_QUERY).matches && !matchMedia(KIOSK_STACKED_QUERY).matches;
+      if (fixedWall && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+      const root = document.documentElement;
+      root.classList.add('screen-repaint');
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('screen-repaint')));
+    }
+
+    function watchScreenSettle() {
+      if (adminMode) return;
+      screenSettle.appliedKey = measureWindow().key;
+      // A page that loads while the screen is still changing (the reload
+      // that brings the wall back when the Duo is opened) is measured again
+      // once, and after that reload painted again too.
+      const afterLayoutSwitch = Date.now() - lastLayoutSwitchAt() < 15000;
+      screenSettle.recheckTimer = setTimeout(() => {
+        screenSettle.recheckTimer = null;
+        if (measureWindow().key !== screenSettle.appliedKey) checkScreenSettle();
+        else refitToScreen({ newScreen: afterLayoutSwitch });
+      }, SCREEN_RECHECK_MS);
+      window.addEventListener('resize', checkScreenSettle);
+      window.addEventListener('orientationchange', checkScreenSettle);
+      window.addEventListener('pageshow', checkScreenSettle);
+      window.visualViewport?.addEventListener?.('resize', checkScreenSettle);
+      screen.orientation?.addEventListener?.('change', checkScreenSettle);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkScreenSettle();
+      });
+      // Opening or folding the phone can change only the pixel ratio, which
+      // fires no resize.
+      const watchPixelRatio = () => {
+        matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener?.('change', () => {
+          checkScreenSettle();
+          watchPixelRatio();
+        }, { once: true });
+      };
+      watchPixelRatio();
+      if (isIphoneDuo()) {
+        setInterval(() => {
+          if (!document.hidden) checkScreenSettle();
+        }, SCREEN_CHECK_MS);
+      }
+    }
+
+    // ---------------------------------------------------------------------
     // Wall or phone app, again after a fold.
     //
     // Whether the page is the wall or the phone app (adminMode) is decided
@@ -24874,6 +25105,7 @@ Cancel = choose whether to delete the whole series.`);
       // Last, so a first load with nothing cached shows "Loading" rather than an empty calendar.
       bindTentView();
       watchLayoutSwitch();
+      watchScreenSettle();
     }
 
     // A phone that scanned the wall's YouTube QR code gets the send page
