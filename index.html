@@ -18850,12 +18850,16 @@ Cancel = choose whether to delete the whole series.`);
     // phone scans it, lands on this page with ?ytsend=<session> and pastes a
     // link, which reaches the wall through ntfy.sh, a free, no-signup,
     // CORS-enabled pub/sub relay (the car lockscreen uses the same relay).
-    // Nothing goes through Vercel, so a video costs no Blob operations.
+    // The wall listens to ntfy.sh straight from this page. The phone sends
+    // through api/video-send.js, which publishes for it: since December 2026
+    // ntfy.sh refuses messages published from a web page on another site.
+    // Nothing is stored, so a video costs no Blob operations.
     //
     // An ntfy topic is public: whoever learns a live session id can post to
     // it. The id is 64 random bits, the wall only listens while the QR code
     // is up, and it only ever plays YouTube links, in YouTube's own player.
     // ---------------------------------------------------------------------
+    // Must match VIDEO_RELAY_TOPIC_PREFIX in api/video-send.js, which publishes to it.
     const VIDEO_RELAY_TOPIC_PREFIX = 'homedash-yt-5c8e21-';
     const VIDEO_RELAY_RETRY_MS = 5000;
     const VIDEO_SEND_SESSION_PATTERN = /^[0-9a-f]{16}$/;
@@ -21456,15 +21460,28 @@ Cancel = choose whether to delete the whole series.`);
         els.videoSendInput.disabled = true;
         els.videoSendBtn.disabled = true;
         setVideoSendStatus('Sending…');
+        // Through our own server (api/video-send.js): ntfy.sh no longer takes
+        // messages published straight from a web page on another site.
+        let response;
+        let result = null;
         try {
-          const response = await fetch(`https://ntfy.sh/${videoRelayTopic(session)}`, { method: 'POST', body: source.url });
-          if (!response.ok) throw new Error(`the relay answered ${response.status}`);
-          setVideoSendStatus('Sent. It starts on the wall screen in a moment; you can close this page.');
-        } catch (error) {
-          els.videoSendInput.disabled = false;
-          els.videoSendBtn.disabled = false;
-          setVideoSendStatus(`Could not send it: ${error.message}. Try again.`, true);
+          response = await fetch('/api/video-send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session, link: source.url })
+          });
+          result = await response.json().catch(() => null);
+        } catch {
+          response = null;
         }
+        if (response?.ok && result?.ok) {
+          setVideoSendStatus('Sent. It starts on the wall screen in a moment; you can close this page.');
+          return;
+        }
+        els.videoSendInput.disabled = false;
+        els.videoSendBtn.disabled = false;
+        if (!response) setVideoSendStatus('Could not reach the server. Check the connection and try again.', true);
+        else setVideoSendStatus(result?.error || `Could not send it: the server answered ${response.status}. Try again.`, true);
       });
     }
 

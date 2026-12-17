@@ -610,18 +610,34 @@ the current video keeps playing underneath; the × closes the player.
 
 - **How the link travels.** Through [ntfy.sh](https://ntfy.sh), a free, no-signup
   pub/sub relay — the same one the car lockscreen uses. The phone posts the link
-  to a topic named after the session, and the wall holds one open stream
-  (`/sse`) to that topic while the QR code is up. Nothing goes through Vercel, so
-  a video costs no Blob operations and needs no admin PIN.
-- **Why a stream and not polling.** ntfy limits requests per address, and at home
-  the wall and the phone share one. Polling every few seconds would spend the
-  allowance the phone needs to send its link. If ntfy refuses a send anyway
-  (`429`), the phone says so and the button can be tapped again.
+  to `/api/video-send` (`api/video-send.js`), which publishes it to a topic named
+  after the session, and the wall holds one open stream (`/sse`) to that topic
+  while the QR code is up. The function only passes the link on and stores
+  nothing, so a video costs no Blob operations and needs no admin PIN.
+- **Why the phone does not publish to ntfy itself.** It did until 16 December
+  2026, when ntfy.sh began refusing messages published straight from a web page on
+  another site, to stop phishing pages from using it
+  ([their post](https://blog.ntfy.sh/2026/12/16/abuse-cross-site-publishing/)).
+  The refusal is a `403` without CORS headers, so the phone only saw
+  "Load failed" / "Failed to fetch". Publishing from a server is still allowed,
+  and so is listening from a web page, which is what the wall does.
+- **Why a stream and not polling.** ntfy limits requests per address. Polling
+  every few seconds would spend that allowance for nothing; one open stream
+  costs one request.
+- **ntfy's daily limit.** Without an account ntfy.sh takes 250 messages a day
+  per address, and the address Vercel publishes from is shared with other
+  sites. If ntfy refuses a send (`429`), the phone says so, with ntfy's reason,
+  and the button can be tapped again. Should that happen often, make a free
+  account at ntfy.sh, create an access token there and add it in Vercel as
+  `NTFY_TOKEN`: the messages then count against that account instead.
 - **Who can send.** An ntfy topic is public. The session id is 64 random bits, a
   new one for every QR code, the wall only listens while that code is up, and it
   only plays YouTube links — it checks the link again itself rather than trusting
-  the phone. The worst a stranger who guessed a live id could do is put a YouTube
-  video on the screen.
+  the phone. `/api/video-send` likewise only passes on a YouTube link, and only to
+  a topic of the wall's own shape, so it cannot be used to post anything else.
+  The worst a stranger who guessed a live id could do is put a YouTube video on
+  the screen.
+- **Tests.** `node --test scripts/test-video-send.mjs`, with ntfy.sh faked.
 - **Idle.** A playing video is not an idle wall: while it plays it keeps both the
   five-minute idle reset and the camera dimmer away, since nobody touches the
   screen while they watch. Paused or finished, the usual five minutes apply and
@@ -1833,7 +1849,8 @@ the job waits at least six hours between tries, and a revoked Google sign-in
 waits for you to connect again.
 
 All of it is one function (`api/tv/[action].js`): Hobby allows twelve per
-deployment and HomeDash now uses eight (the AI link is the eighth). Drawing a picture takes 1–4 seconds; a
+deployment and HomeDash now uses nine (the AI link is the eighth, the phone's
+YouTube sender `api/video-send.js` the ninth). Drawing a picture takes 1–4 seconds; a
 run stops starting new pictures after 38 seconds (the function's limit is 60),
 saves what it did, and answers `"more": true`. The catch-up cron and the
 **Update the TV now** button then simply call it again.
