@@ -1120,9 +1120,9 @@ list. Neither needs a new key or PIN:
 
 - **With the admin PIN** (`ADMIN_PIN`, the PIN the phone and every save
   already use): POST to `/api/suggestions` with the PIN in the `X-Admin-Pin`
-  header. This is what **Nytt forslag** on the screens sends (below), and an
-  agent that already adds events with the PIN can send tips this way, without
-  the AI link's key.
+  header. An agent that already adds events with the PIN can send tips this
+  way, without the AI link's key. There is no form for it on the screens: they
+  only go through the list (below).
 - **With the AI link's write key** (`AI_API_KEY`, in the
   `Authorization: Bearer` header, not in a link that might be kept in a log):
   POST to `/api/ai`.
@@ -1144,12 +1144,17 @@ The body is the same for both:
 - `expires` is optional: by default a tip runs out when its event ends (or, with
   no end, at the end of its day in Oslo). A tip that has run out is hidden on
   every screen and cannot be added.
-- **The same tip twice is one tip**: the id comes from the title (any case) and
-  the start, so sending it again answers `exists` and changes nothing, also
-  after it was added or turned down. A tip that is already in the calendar (the
-  same title at the same time) answers `in-calendar` and is not suggested.
+- **The same tip twice is one tip**, also after it was added or turned down:
+  sending it again answers `exists` and changes nothing. *The same* is looser
+  than the id (which comes from the title, in any case, and the exact start),
+  because an AI asked again words and times a tip a little differently; see
+  [A tip turned down stays turned down](#a-tip-turned-down-stays-turned-down).
+  A tip that is already in the calendar (the same title at the same time)
+  answers `in-calendar` and is not suggested.
 - The reply is `201` with `"status": "suggested"` and the tip's `id`
-  (`sg` and 16 hex digits); `200` with `exists` or `in-calendar` otherwise.
+  (`sg` and 16 hex digits); `200` with `exists` or `in-calendar` otherwise. An
+  `exists` reply says `"match": "same"` (the same id) or `"match": "near"` (the
+  same event, sent differently) and carries the tip it matched.
   Without the PIN, or with a wrong one, `/api/suggestions` answers `401` and
   stores nothing; the AI link answers `401` without its key and `403` for the
   read key. An AI key is not an admin PIN, nor the other way round.
@@ -1170,36 +1175,40 @@ then lists the added event under that id. Over MCP the tools are
 
 ### On the screens
 
-- **The wall**: while tips are waiting, the note icon under the clock shows,
-  even with no notes. With new ones it gets a small orange dot with how many
-  are new. The dot pulses three times when it appears and then stays still; it
-  does not move at all with *reduce motion* (`prefers-reduced-motion`). A tip
-  counts as new until the list has been opened on that screen.
-- **The phone** (and the admin page on a computer): the same icon, with the
-  dot, sits next to *Upcoming tasks*, the part the phone opens on. It is there
-  whenever the PIN is saved on the phone, also with no tips waiting, since it
-  leads to **Nytt forslag**.
-- The icon opens one sheet with two tabs, **Kalenderforslag** and **Notes**
-  (the tabs only when there are both). The notes tab is the notes view as it
-  was. While the sheet is open, the wall's *Full screen* and *Camera dimmer*
-  buttons step aside, so they cannot cover the sheet's buttons on a short
-  screen.
-- **Nytt forslag** (on any screen with the PIN saved: on the phone always,
-  through the icon; on the wall in the same sheet, which its note icon opens
-  while there are notes or tips) opens a form: **Navn**,
-  **Dato**, **Fra** and **Til** (optional; no *Fra* means a day without a time,
-  and a *Til* before *Fra* ends the next day), **Sted**, **Hvorfor**, **Lenke**
-  and **Bilde** (a link to a public picture). Times are Oslo time. **Legg i
-  forslagslisten** puts the tip in the list, not in the calendar; it is then
-  picked or turned down like any other. What is typed survives the sheet
-  being closed; **Avbryt** clears it. The screen it was typed on does not get
-  the dot for it; the others do.
-- Each tip shows its name, its day and time in Oslo time (also on a screen set
+Tips have a button of their own, apart from the notes: a small round button
+with a light bulb, **beside the Upcoming heading**. The note icon under the
+clock is only for notes again, as it was before tips.
+
+- **Where.** On the wall, next to *Upcoming* (the label over the list on the
+  right). On the phone (and the admin page on a computer, and the phone app
+  docked on the wall), next to *Upcoming tasks*, the part the phone opens on.
+  It shows on any screen with the admin PIN saved, also with no tips waiting,
+  and nowhere else: a screen without the PIN shows no button and never asks for
+  the list.
+- **The glow.** While at least one tip is waiting (not run out), the heading and
+  the button get a soft orange glow, and the wall's *Upcoming* label turns
+  orange; the phone's big heading keeps its colour. No count and no dot: the
+  number is in the button's name for a screen reader (*Kalenderforslag: 2
+  venter*, or *ingen venter nå*). The glow fades in over half a second and
+  then holds still, with no pulse; with *reduce motion*
+  (`prefers-reduced-motion`) it simply appears.
+  Turning the last tip down, or adding it, takes the glow away.
+- **The list.** The button opens **Kalenderforslag** in a sheet of its own.
+  Each tip shows its name, its day and time in Oslo time (also on a screen set
   to another time zone), the place, **Hvorfor** (the reason), **Åpne lenke**
   for its page and its picture. Soonest first.
-- Tap tips to pick them (**Velg alle** / **Velg ingen**), then **Legg til
-  valgte (n)**: only the picked ones become events, in one request. The rest
-  stay, or are turned down one by one with **Avvis**.
+- **Review only.** Tap tips to pick them (**Velg alle** / **Velg ingen**), then
+  **Legg til valgte (n)**: only the picked ones become events, in one request.
+  The rest stay, or are turned down one by one with **Avvis**. There is no form
+  for new tips here; they come from the AI link or the PIN's `suggest` (above).
+  The ordinary *New event* flow is unchanged.
+- **Keyboard and screen readers.** The button is a real button (Enter or Space
+  opens the sheet, with a visible focus ring); the sheet takes focus, Escape or
+  × closes it, and focus goes back to the button. The button's tap area is at
+  least 44 px, on the wall too, where it is drawn smaller.
+- While the sheet is open, the wall's *Full screen* and *Camera dimmer* buttons
+  step aside, so they cannot cover the sheet's buttons on a short screen (the
+  opened Duo). The idle reset closes the sheet like the other panels.
 - The text in this part is Norwegian; the rest of the app is not changed.
 
 ### What an added tip becomes
@@ -1248,13 +1257,79 @@ random version and nothing else. A screen with the admin PIN reads it (a
 cached CDN read, no function call) every five minutes while the page is in
 view, when it comes back into view, when it is touched and when the sheet is
 opened, and only fetches the list when it has changed. A screen without the
-PIN shows nothing. The list is kept in memory, not in the browser's storage.
+PIN shows nothing. The list is kept in memory, not in the browser's storage;
+only the ids of tips just added or turned down on that screen are kept there,
+for 15 minutes (see below).
 
 If `BLOB_READ_WRITE_TOKEN` is changed, the old list can no longer be opened:
 `/api/suggestions` says so, and deleting the blob starts an empty list.
 
-Tips that were added or turned down are kept 120 days (so the AI sending them
-again does not bring them back); tips that ran out are dropped after 30 days.
+Tips that were added or turned down are kept until 120 days after the
+decision **and** 30 days after they ran out (by default when the event ends),
+whichever is later, so the AI sending them again does not bring them back,
+also for a date far ahead. Tips that ran out unanswered are dropped 30 days
+after they ran out. Past 400 tips in all, the ones that ran out longest ago go
+first, then the oldest decisions; a tip still waiting is never dropped for
+room.
+
+### A tip turned down stays turned down
+
+A tip that had been turned down could come back, looking the same, as a new
+waiting tip. Five ways were found and reproduced with made-up tips against a
+fake store (none with the family's data); all five are closed now:
+
+1. **The same event, sent a little differently.** The id only matches the same
+   title (any case) at the very same instant. An AI asked again a week later
+   writes *NIO Day 2027*, *NIO Day!*, *NIO Day – Oslo*, picks up an invisible
+   character, adds seconds, gives 19:00 Oslo time as 19:00 UTC, moves it half
+   an hour, or leaves the time out. Each of those made a new id, so a new,
+   waiting tip. This is the likeliest cause, as an AI rarely sends the same
+   text twice. Now a tip coming in is also checked against every tip still
+   remembered, whatever became of it, and is *the same* when:
+   - **the names match**, compared as words, ignoring case, accents,
+     punctuation, dashes, quotes, emoji, invisible characters and the event's
+     own year: the same words, or the same letters run together
+     (*Esport-finale* / *Esportfinale*), or one inside the other with at most
+     two words more (*NIO Day* / *NIO Day Oslo*; the shorter at least two
+     words), or one letter off in a name of eight letters or more. Numbers
+     must match exactly: *Runde 3* is not *Runde 4*;
+   - **and the times match**: both with a time, starting at most two hours
+     apart; one or both without a time, the same day in Oslo.
+
+   Anything else is a different tip: the same name on another day (a weekly
+   game night next week), or the same day more than two hours apart (an
+   afternoon and an evening showing). When several are near, one that was
+   added or turned down wins over one still waiting. The id itself is not
+   changed, since it names the event an approval makes.
+2. **A list cache that missed another instance's change.** Each server
+   instance trusted its own copy of the list for 30 seconds. A tip turned down
+   through one instance was still in the list another instance served,
+   marked fresh, so the screen saw no reason to look again. Now an instance
+   asks the store (a `head`, one simple operation) which copy it holds, and
+   only serves its own when it is that one.
+3. **A stale copy from the CDN.** For up to a minute after a change the Blob
+   CDN can serve the copy from before it. The server said so (`fresh: false`)
+   but the screen still showed that list, with the turned-down tip back in it.
+   Now a screen remembers, for 15 minutes in its own storage, the ids it just
+   added or turned down, and hides them from a list that is not fresh, or
+   that was read before the decision; a fresh list read later that still has
+   one shows it again (somebody else's change wins).
+4. **Two writes at once.** A tip turned down on the phone while the AI's next
+   tip was being stored by another instance: both built on the same copy and
+   the second write undid the first, putting the tip back as waiting. Writes
+   now name the copy they were built on (`ifMatch` on the Blob `put`); one
+   built on a replaced copy is refused and done again on the new one. If the
+   store ever refuses that condition on a copy nobody changed, the instance
+   writes without it from then on (as before this change) and says so in the
+   log.
+5. **Forgotten too early.** A decision was forgotten 120 days after it was
+   made, even when the event was still ahead, so a tip turned down in January
+   for December could come back in the autumn. See the keeping rule above.
+
+What is not known: which of these hit the family's wall. The list itself was
+not looked at (it is the family's data), so this rests on the reproductions.
+The tests use a fake store; how Vercel Blob answers `ifMatch` and how stale
+its CDN gets were not tried against the real service.
 
 ### Files and tests
 
@@ -1272,9 +1347,18 @@ The tests use a fake Blob store and made-up tips: a confirmed plan going
 straight in, five tips with four added in one go, adding twice, a half-done
 add and its retry, two screens at once, access without and with the wrong
 key or PIN, expiry, that `homeOnly` events stay out of the digests and the
-TV album, and **Nytt forslag** with the PIN (stored sealed, the same tip twice,
+TV album, and `suggest` with the PIN (stored sealed, the same tip twice,
 a tip already in the calendar, a date only, the same checks as the AI link,
 and refused without the PIN, with a wrong one or with an AI key).
+
+For the five ways a turned-down tip came back: the name and time rules on
+their own; a turned-down tip sent again, as it was and eight ways a little
+differently (and once through the PIN), which stays turned down; distinct occurrences that stay
+apart (next week, three and a half hours later, *Runde 3* and *Runde 4*, and a
+drifted copy of next week's matching next week's); a second instance that
+lists after another one turned a tip down; a stale CDN copy; a tip turned
+down while another is added at the same moment; a store that refuses
+`ifMatch`; and a decision kept until after its date.
 
 ## To-do list
 
