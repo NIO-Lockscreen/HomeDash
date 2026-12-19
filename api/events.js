@@ -350,6 +350,11 @@ function cleanEvent(input, existing = {}, updatedAt = new Date().toISOString()) 
     // phone before this existed send no scope, so the stored one is kept.
     scope: cleanEventScope(input.scope ?? existing.scope),
     featured: Boolean(input.featured ?? existing.featured),
+    // An approved calendar suggestion: kept to HomeDash itself, so the email
+    // digests and the TV album leave it out. Only written when set, so every
+    // other task is stored exactly as before; a save that does not mention it
+    // keeps what the task had.
+    ...(Boolean(input.homeOnly ?? existing.homeOnly) ? { homeOnly: true } : {}),
     emailReminder,
     updatedAt,
     createdAt: existing.createdAt || new Date().toISOString()
@@ -841,6 +846,99 @@ function familyView(fields, events) {
   };
 }
 
+const SUGGESTED_EVENT_ID = /^sugg-[0-9a-f]{16}$/;
+const MAX_SUGGESTED_EVENTS = 50;
+
+function sameTitleAndStart(event, input) {
+  const title = value => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return title(event?.title) === title(input?.title) && Date.parse(event?.start) === Date.parse(input?.start);
+}
+
+// Approved calendar suggestions (api/suggestions), all in one write. Each
+// arrives with its id fixed in advance, and an event that is there is never
+// changed: an id the calendar already has, or the same title at the same time
+// on the family calendar, counts as done and is linked instead. So an approval
+// pressed twice, sent from two screens, or retried after it stopped half way
+// cannot add an event twice. Family only, no reminder, no repeat, `homeOnly`.
+// Resolves to the stored document plus { verified, linked: {id: eventId},
+// created: [eventId] }.
+async function addSuggestedEvents(value) {
+  const list = Array.isArray(value) ? value : [];
+  if (!list.length) throw httpError(400, 'No events to add were sent.');
+  if (list.length > MAX_SUGGESTED_EVENTS) throw httpError(400, `At most ${MAX_SUGGESTED_EVENTS} events at a time.`);
+  const ids = list.map(item => String(item?.id || ''));
+  if (ids.some(id => !SUGGESTED_EVENT_ID.test(id)) || new Set(ids).size !== ids.length) {
+    throw httpError(400, 'Each event needs its own suggestion id.');
+  }
+  // Checked and picked once, not once per write attempt, so a retry writes
+  // byte-identical events.
+  const writeStamp = new Date().toISOString();
+  const images = new Map();
+  for (const input of list) {
+    const requested = String(input?.imageUrl || '').trim();
+    images.set(String(input.id), requested ? await resolveImageUrl(requested, '') : '');
+  }
+  const autoImages = new Map();
+  let linked = {};
+  let created = [];
+  const outcome = await mutateEvents(async (currentEvents, attempt, current) => {
+    linked = {};
+    created = [];
+    const nextEvents = [...currentEvents];
+    for (const input of list) {
+      const id = String(input.id);
+      if (nextEvents.some(item => String(item.id) === id)) {
+        linked[id] = id;
+        continue;
+      }
+      const same = nextEvents.find(item => cleanEventScope(item.scope) !== 'work' && sameTitleAndStart(item, input));
+      if (same) {
+        linked[id] = String(same.id);
+        continue;
+      }
+      const imageUrl = images.get(id);
+      if (!imageUrl && !autoImages.has(id)) {
+        autoImages.set(id, await stockImageForTitle({
+          title: input.title,
+          scope: 'family',
+          stock: current.stock,
+          events: currentEvents,
+          excludeId: id,
+          random: seededRandom(`${writeStamp}|${id}|${input.title || ''}`)
+        }));
+      }
+      const filled = imageUrl ? null : autoImages.get(id);
+      let event = cleanEvent({
+        ...input,
+        id,
+        scope: 'family',
+        repeat: 'none',
+        completed: false,
+        completedDates: [],
+        excludedDates: [],
+        featured: false,
+        homeOnly: true,
+        emailReminder: { enabled: false, recipients: [] },
+        imageUrl: filled ? filled.image.imageUrl : imageUrl,
+        ...(filled
+          ? { ...filled.image, imageInheritedFrom: '', imageInheritedKeyword: '', imageStockWord: filled.wordId, imageStockImageId: filled.imageId, imageStockManual: false }
+          : { imageInheritedFrom: '', imageInheritedKeyword: '', imageStockWord: '', imageStockImageId: '', imageStockManual: false })
+      }, {}, writeStamp);
+      if (event.imageStockImageId && !stockMarksValid(event, current.stock)) {
+        event = { ...event, imageStockWord: '', imageStockImageId: '', imageStockManual: false };
+      }
+      nextEvents.push(event);
+      linked[id] = id;
+      created.push(id);
+    }
+    return {
+      events: nextEvents,
+      verify: saved => Object.values(linked).every(eventId => (saved || []).some(item => String(item.id) === eventId))
+    };
+  });
+  return { ...outcome, linked, created };
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method === 'GET') {
@@ -1082,6 +1180,16 @@ export default async function handler(req, res) {
     // holds, so edits to different items from two screens all survive.
     if (req.method === 'PATCH') {
       const payload = parsePayload(await readBody(req));
+
+      if (payload.addEvents !== undefined) {
+        const outcome = await addSuggestedEvents(payload.addEvents);
+        if (!outcome.verified) {
+          sendUnverified(res);
+          return;
+        }
+        send(res, 200, { ...syncFields(outcome), events: outcome.events, synced: true, linked: outcome.linked, created: outcome.created });
+        return;
+      }
 
       if (payload.todos !== undefined) {
         const changes = Array.isArray(payload.todos) ? payload.todos : [payload.todos];

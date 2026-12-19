@@ -10,7 +10,15 @@
 //   GET    /api/ai?key=K&action=delete&id=..  delete a task (date=.. or series=1 if it repeats)
 //   POST   /api/ai?key=K  {title, start, ...} add a task (or {action: "picture" | "delete", id, ...})
 //   DELETE /api/ai?key=K&id=..                delete a task, as action=delete
+//   GET    /api/ai?key=K&action=suggest&..    suggest a tip (or POST {action: "suggest", ...})
+//   GET    /api/ai?key=K&action=suggestions   what became of the tips suggested
 //   POST   /api/ai?key=K  {"jsonrpc": "2.0"}  MCP (Streamable HTTP, stateless)
+//
+// `add` is for plans somebody has confirmed: it goes straight into the
+// calendar. `suggest` is for tips nobody has said yes to (NIO Day, a big game
+// night): it only puts them in the private suggestion queue, and they become
+// events once somebody picks them on the wall and presses "Legg til valgte"
+// (see _suggestions.js). Neither sends an invitation or an email.
 //
 // Keys live in Vercel's environment: AI_API_KEY reads and writes,
 // AI_READ_KEY (optional) only reads. Writes go through /api/events itself,
@@ -34,6 +42,8 @@ import {
   describeTask,
   isDateKey
 } from '../_ai-calendar.js';
+import { suggestionFromInput, addSuggestion, aiView } from '../_suggestions.js';
+import { mutateQueue, readQueue } from '../_suggestion-store.js';
 
 const MIN_KEY_LENGTH = 16;
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
@@ -297,7 +307,8 @@ function pictureSource(input) {
 
 // Stores the picture where the phone's uploads go, named by its bytes, so the
 // same picture sent twice is stored once. Returns the image fields for a task.
-async function storePicture(source) {
+// Also used when a calendar suggestion with a picture is approved.
+export async function storePicture(source) {
   const buffer = source.base64 ? decodeBase64Image(source.base64) : await downloadImage(source.link);
   const type = sniffImageType(buffer);
   if (!type) throw httpError(400, 'That is not a JPEG, PNG, WebP or GIF picture.');
@@ -471,13 +482,78 @@ async function deleteTask(input) {
   return { status: 'deleted', event: existing, text: `Deleted: ${describeTask(existing)}${repeats ? ', every date' : ''} (id: ${existing.id}).` };
 }
 
+// ---- suggestions --------------------------------------------------------------
+
+function describeSuggestion(item) {
+  return describeTask({ ...item, scope: 'family', repeat: 'none' }).replace(/ \(family\)$/, '');
+}
+
+// Puts a tip in the private suggestion queue. Nothing goes into the calendar:
+// it waits under Kalenderforslag on the wall until somebody adds or dismisses
+// it. The same tip twice (same title, same start) is one tip, and a tip that
+// is in the calendar already is not suggested.
+async function suggestEvent(input) {
+  const now = new Date();
+  const { suggestion, notes } = suggestionFromInput(input, now);
+  const document = await readDocument();
+  const same = document.events.find(event => String(event?.scope || 'family') !== 'work'
+    && String(event?.title || '').replace(/\s+/g, ' ').trim().toLowerCase() === suggestion.title.toLowerCase()
+    && Date.parse(event?.start) === Date.parse(suggestion.start));
+  if (same) {
+    return { status: 'in-calendar', event: same, text: `Already in the calendar, so not suggested: ${describeTask(same)} (id: ${same.id}).` };
+  }
+  const outcome = await mutateQueue(queue => {
+    const result = addSuggestion(queue, suggestion, now);
+    return result.status === 'added'
+      ? { queue: result.queue, verify: saved => Boolean(saved.items[suggestion.id]), result }
+      : { unchanged: true, result };
+  });
+  const item = outcome.result.item;
+  const view = aiView(item, now);
+  if (outcome.result.status === 'exists') {
+    return { status: 'exists', suggestion: view, text: `Already suggested (${view.status}), nothing added: ${describeSuggestion(item)} (id: ${item.id}).` };
+  }
+  return {
+    status: 'suggested',
+    suggestion: view,
+    notes,
+    text: `Suggested: ${describeSuggestion(item)} (id: ${item.id}). It waits under Kalenderforslag on the wall; nothing is in the calendar until somebody adds it.${notes.length ? ` ${notes.join(' ')}` : ''}`
+  };
+}
+
+// What became of the tips: waiting, added (with the event's id), dismissed or
+// expired. Newest first.
+async function listSuggestions(input) {
+  const wanted = String(input.status || '').trim().toLowerCase();
+  if (wanted && !['pending', 'approved', 'dismissed', 'expired'].includes(wanted)) {
+    throw httpError(400, '`status` must be pending, approved, dismissed or expired.');
+  }
+  const now = new Date();
+  const { queue } = await readQueue({ attempts: 2 });
+  const list = Object.values(queue.items)
+    .map(item => ({ item, view: aiView(item, now) }))
+    .filter(({ view }) => !wanted || view.status === wanted)
+    .sort((a, b) => String(b.item.createdAt).localeCompare(String(a.item.createdAt)))
+    .slice(0, 100);
+  const lines = list.map(({ item, view }) => `- [${view.status}] ${describeSuggestion(item)} (id: ${item.id}${view.eventId ? `, event id: ${view.eventId}` : ''})`);
+  return {
+    status: 'suggestions',
+    suggestions: list.map(({ view }) => view),
+    text: list.length ? `Suggestions${wanted ? ` (${wanted})` : ''}, newest first:\n${lines.join('\n')}` : `No suggestions${wanted ? ` that are ${wanted}` : ''}.`
+  };
+}
+
 async function writeAction(input) {
   const action = String(input.action || 'add').trim().toLowerCase();
   if (action === 'add') return addTask(input);
   if (action === 'picture' || action === 'set-picture' || action === 'set_picture') return setPicture(input);
   if (action === 'delete' || action === 'remove') return deleteTask(input);
-  throw httpError(400, 'Unknown action. Use add, picture or delete.');
+  if (action === 'suggest') return suggestEvent(input);
+  if (action === 'suggestions' || action === 'list-suggestions' || action === 'list_suggestions') return listSuggestions(input);
+  throw httpError(400, 'Unknown action. Use add, picture, delete, suggest or suggestions.');
 }
+
+const CREATED = new Set(['added', 'suggested']);
 
 // ---- MCP --------------------------------------------------------------------
 
@@ -564,6 +640,38 @@ const WRITE_TOOLS = [
       }
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+  },
+  {
+    name: 'suggest_event',
+    title: 'Suggest an event',
+    description: 'Puts a proactive tip - something nobody has said they are going to, like NIO Day or a big game night - in the private Kalenderforslag list on the wall. Nothing is added to the calendar until somebody picks it there and presses "Legg til valgte"; then it goes to the family calendar only. For a plan somebody has confirmed, use add_event instead. No invitation or email is sent. The same title at the same time again changes nothing.',
+    inputSchema: {
+      type: 'object',
+      required: ['title', 'start', 'why'],
+      properties: {
+        title: { type: 'string', maxLength: 80, description: 'The name of the event.' },
+        start: { type: 'string', description: 'Local date and time, e.g. 2027-01-09T19:00. A date alone shows without a time. An offset (Z, +01:00) is honoured.' },
+        end: { type: 'string', description: 'Local date and time, after start. Optional.' },
+        location: { type: 'string', maxLength: 90 },
+        why: { type: 'string', maxLength: 500, description: 'Why it is worth adding, in a sentence or two. Shown with the suggestion.' },
+        url: { type: 'string', description: 'A public link about the event (https://...). Optional.' },
+        image_url: { type: 'string', description: 'A public link to a JPEG, PNG, WebP or GIF picture (up to 4 MB). Shown with the suggestion and copied to the event if it is added.' },
+        expires: { type: 'string', description: 'When to stop showing it, e.g. the last day to buy tickets. Default: its end, or the end of its day.' }
+      }
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: 'list_suggestions',
+    title: 'List suggestions',
+    description: 'What became of the suggestions: pending (waiting on the wall), approved (with the id of the event it became), dismissed or expired. Newest first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['pending', 'approved', 'dismissed', 'expired'], description: 'Only these. Default: all.' }
+      }
+    },
+    annotations: { readOnlyHint: true }
   }
 ];
 
@@ -573,7 +681,7 @@ function mcpInstructions(level) {
     "Use get_calendar to see events (each has an id) and get_sofia_days for the days Sofia stays here.",
     `Times are local ${organizerTimeZone()} time.`,
     level === 'write'
-      ? 'add_event adds an event (family calendar unless scope is work or both), set_event_picture gives one a picture from a public image link, and delete_event deletes one by its id (a repeating one needs date or series).'
+      ? 'add_event adds an event somebody has confirmed (family calendar unless scope is work or both), set_event_picture gives one a picture from a public image link, and delete_event deletes one by its id (a repeating one needs date or series). suggest_event only proposes a tip nobody has said yes to: it waits in the Kalenderforslag list on the wall until somebody adds it; list_suggestions shows what became of each.'
       : 'This key can only read.'
   ].join(' ');
 }
@@ -597,7 +705,7 @@ async function callTool(name, args, level) {
     ];
     return lines.filter(Boolean).join('\n');
   }
-  const writers = { add_event: addTask, set_event_picture: setPicture, delete_event: deleteTask };
+  const writers = { add_event: addTask, set_event_picture: setPicture, delete_event: deleteTask, suggest_event: suggestEvent, list_suggestions: listSuggestions };
   if (Object.hasOwn(writers, name)) {
     if (level !== 'write') throw httpError(403, 'This key can only read.');
     return (await writers[name](input)).text;
@@ -699,8 +807,8 @@ export default async function handler(req, res) {
       if (action && action !== 'read') {
         if (level !== 'write') throw httpError(403, 'This key can only read. Changes need the write key (AI_API_KEY).');
         const outcome = await writeAction(query);
-        if (wantsJson(query)) sendJson(res, outcome.status === 'added' ? 201 : 200, { ok: true, ...outcome });
-        else sendText(res, outcome.status === 'added' ? 201 : 200, `${outcome.text}\n`);
+        if (wantsJson(query)) sendJson(res, CREATED.has(outcome.status) ? 201 : 200, { ok: true, ...outcome });
+        else sendText(res, CREATED.has(outcome.status) ? 201 : 200, `${outcome.text}\n`);
         return;
       }
       if (String(query.help || '') === '1') {
@@ -733,7 +841,7 @@ export default async function handler(req, res) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Send one task as a JSON object.');
       if (level !== 'write') throw httpError(403, 'This key can only read. Changes need the write key (AI_API_KEY).');
       const outcome = await writeAction({ ...query, ...body });
-      sendJson(res, outcome.status === 'added' ? 201 : 200, { ok: true, ...outcome });
+      sendJson(res, CREATED.has(outcome.status) ? 201 : 200, { ok: true, ...outcome });
       return;
     }
 

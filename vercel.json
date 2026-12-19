@@ -9,6 +9,9 @@
     },
     "api/ai/*.js": {
       "maxDuration": 30
+    },
+    "api/suggestions/*.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

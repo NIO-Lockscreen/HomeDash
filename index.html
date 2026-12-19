@@ -4764,6 +4764,190 @@
     /* The notes, to read, from the note icon under the clock. */
     .notes-view-modal { width: min(600px, 100%); }
     .notes-view-list { display: grid; gap: 10px; }
+    .notes-view-list.hidden { display: none; }
+
+    /* Kalenderforslag | Notes, while both have something in them. */
+    .nv-tabs {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 4px;
+      padding: 4px;
+      margin: -4px 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.7);
+    }
+
+    .nv-tabs.hidden { display: none; }
+
+    .nv-tab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 42px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: 14px;
+      font-weight: 900;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .nv-tab.is-on { background: #2f2b27; color: #fff; }
+    .nv-tab-count { font-variant-numeric: tabular-nums; opacity: .7; }
+
+    /* The suggestions: one card each, the top of it one big tap target that
+       ticks it, then why, the link and Avvis. */
+    .sugg-view { display: grid; gap: 12px; }
+    .sugg-view.hidden { display: none; }
+
+    .sugg-intro {
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 750;
+      line-height: 1.4;
+    }
+
+    .sugg-list { display: grid; gap: 10px; }
+
+    .sugg-item {
+      display: grid;
+      gap: 8px;
+      padding: 10px 12px 12px;
+      border: 1.5px solid var(--line);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.9);
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .sugg-item.is-selected { border-color: #2f2b27; box-shadow: 0 0 0 1px #2f2b27 inset; }
+
+    .sugg-pick {
+      display: grid;
+      grid-template-columns: auto auto minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 56px;
+      padding: 4px 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .sugg-pick:disabled { cursor: wait; }
+
+    .sugg-check {
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 2px solid rgba(87, 78, 67, 0.38);
+      border-radius: 9px;
+      background: #fff;
+      transition: background-color .15s ease, border-color .15s ease;
+    }
+
+    .sugg-check svg { width: 20px; height: 20px; opacity: 0; transition: opacity .15s ease; }
+    .sugg-item.is-selected .sugg-check { background: #2f2b27; border-color: #2f2b27; }
+    .sugg-item.is-selected .sugg-check svg { opacity: 1; }
+
+    .sugg-thumb {
+      width: 64px;
+      height: 64px;
+      overflow: hidden;
+      border-radius: 14px;
+      background: #ece4d9;
+    }
+
+    .sugg-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sugg-pick:not(:has(.sugg-thumb)) { grid-template-columns: auto minmax(0, 1fr); }
+    .sugg-main { display: grid; gap: 3px; min-width: 0; }
+
+    .sugg-title {
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: -.01em;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+
+    .sugg-when { color: #4d463f; font-size: 14px; font-weight: 800; }
+    .sugg-where { color: var(--muted); font-size: 13px; font-weight: 750; overflow-wrap: anywhere; }
+
+    .sugg-why {
+      color: #4d463f;
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 1.42;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+    }
+
+    .sugg-why-label {
+      margin-right: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 950;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .sugg-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+    .sugg-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      color: #9c4a29;
+      font-size: 14px;
+      font-weight: 900;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .sugg-dismiss { min-height: 36px; padding: 8px 14px; }
+
+    /* Stays at the bottom of the sheet while the list scrolls under it. A
+       sticky box is held inside the sheet's padding, so it is pulled down by
+       the padding to sit flush with the sheet's edge. */
+    .sugg-bar {
+      position: sticky;
+      bottom: calc(-1 * clamp(18px, 3vw, 28px));
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 calc(-1 * clamp(18px, 3vw, 28px));
+      padding: 12px clamp(18px, 3vw, 28px) max(12px, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line);
+      background: #fffcf7;
+    }
+
+    .sugg-bar .tiny-btn { min-height: 44px; padding: 0 16px; white-space: nowrap; flex: none; }
+    .sugg-approve { min-height: 48px; padding: 0 22px; font-size: 15px; }
+    .sugg-bar .sugg-status { flex: 1 0 100%; min-height: 0; }
+    .sugg-status.is-error { color: #8d4138; }
+    .sugg-status:empty { display: none; }
+
+    @media (max-width: 780px), ((pointer: coarse) and (max-height: 520px)) {
+      .sugg-bar { bottom: -16px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+      .sugg-bar .sugg-approve { flex: 1 1 0; min-width: 0; width: auto; }
+      .sugg-thumb { width: 54px; height: 54px; }
+    }
 
     .notes-view-note {
       display: grid;
@@ -5213,6 +5397,42 @@
     .clock-chip.is-on { background: #2f2b27; border-color: #2f2b27; color: #fff; opacity: 1; }
     /* The note icon: the same chip, the icon alone (only while there is a note). */
     .clock-chip.note-chip { justify-content: center; }
+    /* With new calendar suggestions: a small dot with how many, in the chip's
+       corner. It pulses three times when the number goes up and then keeps
+       still, so it never nags; with reduced motion it does not move at all. */
+    .clock-chip.note-chip.has-new { position: relative; overflow: visible; }
+
+    .sugg-badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      display: grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      border: 2px solid #fffaf3;
+      background: #d0673c;
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 950;
+      letter-spacing: 0;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 0 0 0 rgba(208, 103, 60, 0.5);
+      animation: sugg-pulse 1.4s ease-in-out 0.3s 3;
+      pointer-events: none;
+    }
+
+    @keyframes sugg-pulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(208, 103, 60, 0.5); }
+      45% { transform: scale(1.16); box-shadow: 0 0 0 7px rgba(208, 103, 60, 0); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sugg-badge { animation: none; }
+    }
     body.work-mode .todo-chip.is-on { background: var(--work-ink); border-color: var(--work-ink); }
 
     .mode-pill {
@@ -5595,6 +5815,30 @@
     }
 
     .admin-mode-pill svg { width: 13px; height: 13px; }
+
+    /* The list's title and, while calendar suggestions are waiting, their
+       button. */
+    .admin-list-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+    .admin-suggest-btn {
+      flex: none;
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.82);
+      color: var(--ink);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .admin-suggest-btn.hidden { display: none; }
+    .admin-suggest-btn svg { width: 19px; height: 19px; display: block; }
+    .admin-suggest-btn .sugg-badge { top: -5px; right: -5px; }
 
     .admin-fold {
       display: grid;
@@ -6385,7 +6629,14 @@
     <section id="adminCalendarCard" class="admin-calendar-card hidden">
       <div class="admin-calendar-top">
         <div>
-          <h2 class="admin-list-title">Upcoming tasks</h2>
+          <div class="admin-list-title-row">
+            <h2 class="admin-list-title">Upcoming tasks</h2>
+            <!-- Calendar suggestions waiting (see "Calendar suggestions"): only
+                 while there are some, with how many are new. Here and not by
+                 the clock, because the phone opens scrolled to this card and
+                 keeps its top in view. -->
+            <button id="adminSuggestBtn" class="admin-suggest-btn hidden" type="button" aria-label="Kalenderforslag"></button>
+          </div>
           <div id="adminListSubtitle" class="admin-list-subtitle">Loading shared calendar…</div>
         </div>
         <div class="admin-calendar-actions">
@@ -6954,7 +7205,9 @@
   </div>
 
   <!-- The notes, to read: the note icon under the clock opens this. Notes
-       are written and changed in the Q panel. -->
+       are written and changed in the Q panel. While calendar suggestions are
+       waiting it also holds them, as a tab of their own (see "Calendar
+       suggestions"); the notes list itself is drawn as before. -->
   <div id="notesViewOverlay" class="config-overlay notes-view-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notesViewTitle">
     <section class="config-modal notes-view-modal">
       <div class="config-head">
@@ -6963,6 +7216,8 @@
         </div>
         <button id="notesViewCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
       </div>
+      <div id="notesViewTabs" class="nv-tabs hidden" role="tablist" aria-label="Kalenderforslag og notes"></div>
+      <div id="suggestionsView" class="sugg-view hidden" role="tabpanel" aria-label="Kalenderforslag"></div>
       <div id="notesViewList" class="notes-view-list"></div>
     </section>
   </div>
@@ -23482,17 +23737,478 @@ Cancel = choose whether to delete the whole series.`);
       pollSyncVersion('q-panel').catch?.(() => {});
     }
 
+    // --- Calendar suggestions ------------------------------------------------
+    //
+    // Tips an AI put forward (NIO Day, a big game night) wait in a private
+    // queue on the server until somebody picks them here and presses "Legg til
+    // valgte"; only the picked ones become calendar events, on the family
+    // calendar, with no invitation or email. See "Calendar suggestions" in
+    // README.md. A plan somebody confirmed never comes through here: it is in
+    // the calendar already.
+    //
+    // The list needs the admin PIN and is kept in memory only, never in
+    // localStorage. Whether it changed is read off a tiny public marker on the
+    // Blob CDN (a random value, nothing else), free while it is unchanged, so a
+    // screen only spends a real read when there is something new.
+    const SUGG_MARKER_POLL_MS = 5 * 60 * 1000;
+    const SUGG_MARKER_MIN_GAP_MS = 60 * 1000;
+    const SUGG_FETCH_TIMEOUT_MS = 12 * 1000;
+    const SUGG_WRITE_TIMEOUT_MS = 40 * 1000;
+    const SUGG_RETRY_DELAYS_MS = [1500, 4000];
+    const SUGG_SEEN_KEY = 'homedashSuggestionsSeen';
+    const SUGG_TIME_ZONE = 'Europe/Oslo';
+    const suggestionUi = {
+      items: [],
+      selected: new Set(),
+      tab: 'notes',
+      fetching: false,
+      busy: false,
+      status: '',
+      statusError: false,
+      authFailedPin: '',
+      markerSeen: '',
+      markerPolling: false,
+      markerLastPollAt: 0,
+      staleRetryTimer: null,
+      seen: null
+    };
+
+    function suggestionsMarkerUrl() {
+      const url = String(state.syncVersionUrl || '');
+      return /\/home-organizer\/events-version\.json$/.test(url)
+        ? url.replace(/events-version\.json$/, 'suggestions-version.json')
+        : '';
+    }
+
+    function suggestionSeenIds() {
+      if (!suggestionUi.seen) {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(SUGG_SEEN_KEY) || '[]'); } catch {}
+        suggestionUi.seen = new Set(Array.isArray(list) ? list.map(String) : []);
+      }
+      return suggestionUi.seen;
+    }
+
+    function unseenSuggestionCount() {
+      const seen = suggestionSeenIds();
+      return suggestionUi.items.filter(item => !seen.has(item.id)).length;
+    }
+
+    // Opening the list counts as having seen what is in it: the dot goes.
+    function markSuggestionsSeen() {
+      const seen = suggestionSeenIds();
+      const before = seen.size;
+      suggestionUi.items.forEach(item => seen.add(item.id));
+      if (seen.size === before) return;
+      const kept = [...seen].slice(-300);
+      suggestionUi.seen = new Set(kept);
+      try { localStorage.setItem(SUGG_SEEN_KEY, JSON.stringify(kept)); } catch {}
+      renderSuggestionEntry();
+    }
+
+    // The small dot with the number of new ones. It pulses a few times when
+    // the number goes up (the markup changes, so the animation starts again)
+    // and then sits still; with reduced motion it never moves.
+    function suggestionBadgeHtml(count) {
+      return `<span class="sugg-badge" aria-hidden="true">${count > 99 ? '99+' : count}</span>`;
+    }
+
+    function renderAdminSuggestButton() {
+      const button = document.getElementById('adminSuggestBtn');
+      if (!button || !adminMode) return;
+      const waiting = suggestionUi.items.length;
+      const fresh = unseenSuggestionCount();
+      button.classList.toggle('hidden', !waiting);
+      const label = fresh ? `${fresh} ${fresh === 1 ? 'nytt kalenderforslag' : 'nye kalenderforslag'}` : `${waiting} kalenderforslag`;
+      const html = `${NOTE_SVG}${fresh ? suggestionBadgeHtml(fresh) : ''}`;
+      if (button.dataset.html !== html) {
+        button.dataset.html = html;
+        button.innerHTML = html;
+      }
+      button.setAttribute('aria-label', label);
+      button.title = label;
+    }
+
+    function renderSuggestionEntry() {
+      if (adminMode) renderAdminSuggestButton();
+      else renderClockChips();
+      if (isOverlayOpen(els.notesViewOverlay)) {
+        renderNotesViewTabs();
+        renderSuggestionsView();
+      }
+    }
+
+    const suggDayFormat = new Intl.DateTimeFormat('nb-NO', { timeZone: SUGG_TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long' });
+    const suggDayYearFormat = new Intl.DateTimeFormat('nb-NO', { timeZone: SUGG_TIME_ZONE, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const suggTimeFormat = new Intl.DateTimeFormat('nb-NO', { timeZone: SUGG_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const suggKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: SUGG_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+    // "Lørdag 9. januar · kl. 19:00–21:00", in Oslo time whatever the screen's
+    // own clock says. The year only when it is not this one.
+    function suggestionWhenText(item) {
+      const start = new Date(item.start);
+      if (Number.isNaN(start.getTime())) return '';
+      const end = item.end ? new Date(item.end) : null;
+      const thisYear = suggKeyFormat.format(new Date()).slice(0, 4);
+      const dayText = date => {
+        const text = (suggKeyFormat.format(date).slice(0, 4) === thisYear ? suggDayFormat : suggDayYearFormat).format(date);
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      };
+      if (item.dateOnly) return `${dayText(start)} · tid ikke oppgitt`;
+      let text = `${dayText(start)} · kl. ${suggTimeFormat.format(start)}`;
+      if (end && !Number.isNaN(end.getTime())) {
+        text += suggKeyFormat.format(end) === suggKeyFormat.format(start)
+          ? `–${suggTimeFormat.format(end)}`
+          : ` – ${dayText(end).toLowerCase()} kl. ${suggTimeFormat.format(end)}`;
+      }
+      return text;
+    }
+
+    function safeSuggestionLink(value) {
+      try {
+        const url = new URL(String(value || ''));
+        return ['https:', 'http:'].includes(url.protocol) ? url.toString() : '';
+      } catch {
+        return '';
+      }
+    }
+
+    // Suggestions first while some are new, or when there are no notes.
+    function defaultNotesViewTab() {
+      const notes = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
+      if (!suggestionUi.items.length) return 'notes';
+      return unseenSuggestionCount() || !notes ? 'suggestions' : 'notes';
+    }
+
+    function renderNotesViewTabs() {
+      const tabs = document.getElementById('notesViewTabs');
+      const panel = document.getElementById('suggestionsView');
+      if (!tabs || !panel || !els.notesViewList) return;
+      const notes = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
+      const waiting = suggestionUi.items.length;
+      // A list that empties while open (all added or dismissed) stays on its
+      // tab, so the result can still be read.
+      const showSuggestions = waiting > 0 || (suggestionUi.tab === 'suggestions' && Boolean(suggestionUi.status));
+      if (!showSuggestions) suggestionUi.tab = 'notes';
+      const both = showSuggestions && notes > 0;
+      const tab = showSuggestions ? suggestionUi.tab : 'notes';
+      tabs.classList.toggle('hidden', !both);
+      if (both) {
+        const button = (key, label, count) => `<button type="button" role="tab" class="nv-tab${tab === key ? ' is-on' : ''}" data-nv-tab="${key}" aria-selected="${tab === key}">${label}${count ? ` <span class="nv-tab-count">${count}</span>` : ''}</button>`;
+        const html = button('suggestions', 'Kalenderforslag', waiting) + button('notes', 'Notes', notes);
+        if (tabs.dataset.html !== html) {
+          tabs.dataset.html = html;
+          tabs.innerHTML = html;
+        }
+      }
+      panel.classList.toggle('hidden', tab !== 'suggestions');
+      els.notesViewList.classList.toggle('hidden', tab === 'suggestions');
+      const title = document.getElementById('notesViewTitle');
+      if (title) title.textContent = tab === 'suggestions' ? 'Kalenderforslag' : 'Notes';
+      if (tab === 'suggestions') markSuggestionsSeen();
+    }
+
+    function suggestionItemHtml(item) {
+      const selected = suggestionUi.selected.has(item.id);
+      const image = safeSuggestionLink(item.imageUrl);
+      const link = safeSuggestionLink(item.url);
+      return `
+        <article class="sugg-item${selected ? ' is-selected' : ''}" data-sugg-item="${htmlEscape(item.id)}">
+          <button class="sugg-pick" type="button" role="checkbox" aria-checked="${selected}" data-sugg-toggle="${htmlEscape(item.id)}"${suggestionUi.busy ? ' disabled' : ''}>
+            <span class="sugg-check" aria-hidden="true">${TICK_SVG}</span>
+            ${image ? `<span class="sugg-thumb"><img src="${htmlEscape(image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-sugg-img /></span>` : ''}
+            <span class="sugg-main">
+              <span class="sugg-title">${htmlEscape(item.title)}</span>
+              <span class="sugg-when">${htmlEscape(suggestionWhenText(item))}</span>
+              ${item.location ? `<span class="sugg-where">${htmlEscape(item.location)}</span>` : ''}
+            </span>
+          </button>
+          ${item.why ? `<div class="sugg-why"><span class="sugg-why-label">Hvorfor</span> ${htmlEscape(item.why)}</div>` : ''}
+          <div class="sugg-actions">
+            ${link ? `<a class="sugg-link" href="${htmlEscape(link)}" target="_blank" rel="noopener noreferrer">Åpne lenke</a>` : '<span></span>'}
+            <button class="tiny-btn sugg-dismiss" type="button" data-sugg-dismiss="${htmlEscape(item.id)}"${suggestionUi.busy ? ' disabled' : ''}>Avvis</button>
+          </div>
+        </article>`;
+    }
+
+    function renderSuggestionsView() {
+      const panel = document.getElementById('suggestionsView');
+      if (!panel || panel.classList.contains('hidden')) return;
+      const items = suggestionUi.items;
+      const ids = new Set(items.map(item => item.id));
+      [...suggestionUi.selected].forEach(id => { if (!ids.has(id)) suggestionUi.selected.delete(id); });
+      const picked = suggestionUi.selected.size;
+      const allPicked = items.length > 0 && picked === items.length;
+      // In the bar while there is a list, so a message is seen however far
+      // the list is scrolled.
+      const status = `<div class="status-line sugg-status${suggestionUi.statusError ? ' is-error' : ''}" role="status">${htmlEscape(suggestionUi.status)}</div>`;
+      const html = `
+        <div class="sugg-intro">Forslag fra AI. Ingenting legges i kalenderen før du velger dem og trykker «Legg til valgte». De går bare til Home Dash, familiekalenderen – ingen invitasjoner, e-post eller Google.</div>
+        ${items.length ? `<div class="sugg-list">${items.map(suggestionItemHtml).join('')}</div>` : '<div class="cs-empty">Ingen kalenderforslag venter nå.</div>'}
+        ${items.length ? `
+          <div class="sugg-bar">
+            ${status}
+            <button class="tiny-btn" type="button" data-sugg-all${suggestionUi.busy ? ' disabled' : ''}>${allPicked ? 'Velg ingen' : 'Velg alle'}</button>
+            <button class="btn sugg-approve" type="button" data-sugg-approve${!picked || suggestionUi.busy ? ' disabled' : ''}>Legg til valgte${picked ? ` (${picked})` : ''}</button>
+          </div>` : status}`;
+      if (panel.dataset.html !== html) {
+        panel.dataset.html = html;
+        panel.innerHTML = html;
+      }
+    }
+
+    function setSuggestionStatus(message, isError = false) {
+      suggestionUi.status = message;
+      suggestionUi.statusError = isError;
+      renderSuggestionsView();
+    }
+
+    function applySuggestionList(list) {
+      suggestionUi.items = (Array.isArray(list) ? list : [])
+        .filter(item => item && typeof item.id === 'string' && item.title && item.start)
+        .filter(item => !item.expiresAt || Date.parse(item.expiresAt) > Date.now());
+      renderSuggestionEntry();
+    }
+
+    // The list from the server. Needs the admin PIN; a wrong one is not tried
+    // again until the PIN on this screen changes.
+    async function fetchSuggestions({ force = false } = {}) {
+      const pin = getPin().trim();
+      if (!pin || pin === suggestionUi.authFailedPin || suggestionUi.fetching) return;
+      suggestionUi.fetching = true;
+      try {
+        const { response, data } = await fetchJsonWithTimeout(`/api/suggestions${force ? '?fresh=1' : ''}`, { cache: 'no-store', headers: { 'x-admin-pin': pin } }, SUGG_FETCH_TIMEOUT_MS);
+        if (response.status === 401) {
+          suggestionUi.authFailedPin = pin;
+          applySuggestionList([]);
+          return;
+        }
+        if (!response.ok) throw new Error(data.error || 'Could not load the calendar suggestions.');
+        applySuggestionList(data.suggestions);
+        // The CDN handed back the copy from before the last change: look
+        // again shortly instead of trusting it.
+        if (data.fresh === false && !suggestionUi.staleRetryTimer) {
+          suggestionUi.staleRetryTimer = setTimeout(() => {
+            suggestionUi.staleRetryTimer = null;
+            fetchSuggestions({ force: true }).catch(() => {});
+          }, 15000);
+        }
+      } catch (error) {
+        console.warn('Calendar suggestions:', error);
+      } finally {
+        suggestionUi.fetching = false;
+      }
+    }
+
+    // The marker, off the Blob CDN: free while unchanged. No marker means no
+    // suggestion has ever been made, and nothing else is read.
+    async function pollSuggestionMarker(reason = 'timer') {
+      const url = suggestionsMarkerUrl();
+      const pin = getPin().trim();
+      if (!url || !pin || pin === suggestionUi.authFailedPin || suggestionUi.markerPolling) return;
+      const now = Date.now();
+      if (reason !== 'timer' && reason !== 'boot' && reason !== 'open' && now - suggestionUi.markerLastPollAt < SUGG_MARKER_MIN_GAP_MS) return;
+      suggestionUi.markerPolling = true;
+      suggestionUi.markerLastPollAt = now;
+      try {
+        const { response, data } = await fetchJsonWithTimeout(url, { cache: 'no-cache' }, SUGG_FETCH_TIMEOUT_MS);
+        if (response.status === 404) {
+          if (suggestionUi.items.length) applySuggestionList([]);
+          return;
+        }
+        if (!response.ok) return;
+        const version = String(data.v || '');
+        if (!version || version === suggestionUi.markerSeen) return;
+        suggestionUi.markerSeen = version;
+        await fetchSuggestions({ force: reason !== 'boot' });
+      } catch (error) {
+        console.warn('Could not read the suggestions marker:', error);
+      } finally {
+        suggestionUi.markerPolling = false;
+      }
+    }
+
+    // Approve and dismiss: the same request is safe to send again (the server
+    // never adds an event twice), so a dropped connection or a busy server is
+    // retried a couple of times before it is reported.
+    async function postSuggestions(body) {
+      let lastError = null;
+      for (let attempt = 0; attempt <= SUGG_RETRY_DELAYS_MS.length; attempt += 1) {
+        if (attempt) {
+          setSuggestionStatus('Serveren svarte ikke. Prøver igjen…');
+          await new Promise(resolve => setTimeout(resolve, SUGG_RETRY_DELAYS_MS[attempt - 1]));
+        }
+        try {
+          const { response, data } = await fetchJsonWithTimeout('/api/suggestions', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json', 'x-admin-pin': getPin().trim() },
+            body: JSON.stringify(body)
+          }, SUGG_WRITE_TIMEOUT_MS);
+          if (response.ok) return data;
+          if (response.status === 401) throw Object.assign(new Error('Feil admin-PIN på denne skjermen.'), { final: true });
+          if (response.status < 500) throw Object.assign(new Error(data.error || 'Forespørselen ble avvist.'), { final: true });
+          lastError = new Error(data.partial
+            ? 'Lagt i kalenderen, men listen ble ikke oppdatert. Trykk igjen – ingenting blir dobbelt.'
+            : data.error || 'Serveren er opptatt.');
+        } catch (error) {
+          if (error.final) throw error;
+          lastError = error.name === 'AbortError' ? new Error('Serveren svarte ikke i tide.') : (lastError || error);
+        }
+      }
+      throw lastError || new Error('Kunne ikke nå serveren.');
+    }
+
+    function needsSuggestionPin() {
+      if (adminMode) {
+        if (getPin().trim()) return false;
+        setSuggestionStatus('Lagre admin-PIN på denne telefonen først.', true);
+        return true;
+      }
+      return !ensureDisplayActionPin();
+    }
+
+    function approvalSummary(data) {
+      const results = Array.isArray(data.results) ? data.results : [];
+      const count = status => results.filter(result => result.status === status).length;
+      const inCalendar = count('added') + count('already') + count('linked');
+      const parts = [];
+      if (inCalendar) parts.push(`${inCalendar} ${inCalendar === 1 ? 'hendelse' : 'hendelser'} i kalenderen.`);
+      if (count('linked')) parts.push(`${count('linked')} fantes fra før og ble ikke lagt inn på nytt.`);
+      if (count('expired')) parts.push(`${count('expired')} var utløpt og ble ikke lagt til.`);
+      if (count('dismissed')) parts.push(`${count('dismissed')} var avvist.`);
+      const noPicture = results.filter(result => result.imageError).map(result => result.title);
+      if (noPicture.length) parts.push(`Bildet kunne ikke hentes for ${noPicture.join(', ')}; lagt til uten.`);
+      return parts.join(' ') || 'Ingenting å legge til.';
+    }
+
+    async function approveSelectedSuggestions() {
+      const ids = suggestionUi.items.map(item => item.id).filter(id => suggestionUi.selected.has(id));
+      if (!ids.length || suggestionUi.busy) return;
+      if (needsSuggestionPin()) return;
+      suggestionUi.busy = true;
+      setSuggestionStatus(`Legger til ${ids.length}…`);
+      try {
+        const data = await postSuggestions({ action: 'approve', ids });
+        ids.forEach(id => suggestionUi.selected.delete(id));
+        suggestionUi.busy = false;
+        suggestionUi.status = approvalSummary(data);
+        suggestionUi.statusError = false;
+        applySuggestionList(data.suggestions);
+        // The events are stored and the screens' version marker has moved;
+        // this screen reads them at once instead of waiting for it.
+        fetchEvents({ force: true, reason: 'suggestions-approved' }).catch?.(() => {});
+      } catch (error) {
+        suggestionUi.busy = false;
+        setSuggestionStatus(error.message || 'Kunne ikke legge til forslagene.', true);
+      }
+      renderSuggestionsView();
+    }
+
+    async function dismissSuggestion(id) {
+      const item = suggestionUi.items.find(entry => entry.id === id);
+      if (!item || suggestionUi.busy) return;
+      if (needsSuggestionPin()) return;
+      suggestionUi.selected.delete(id);
+      suggestionUi.items = suggestionUi.items.filter(entry => entry.id !== id);
+      suggestionUi.status = `«${item.title}» avvist.`;
+      suggestionUi.statusError = false;
+      renderSuggestionEntry();
+      try {
+        const data = await postSuggestions({ action: 'dismiss', ids: [id] });
+        applySuggestionList(data.suggestions);
+      } catch (error) {
+        // Put it back: nothing was turned down.
+        if (!suggestionUi.items.some(entry => entry.id === id)) {
+          suggestionUi.items = [...suggestionUi.items, item].sort((a, b) => String(a.start).localeCompare(String(b.start)));
+        }
+        suggestionUi.status = error.message || 'Kunne ikke avvise forslaget.';
+        suggestionUi.statusError = true;
+        renderSuggestionEntry();
+      }
+    }
+
+    function bindSuggestions() {
+      const panel = document.getElementById('suggestionsView');
+      const tabs = document.getElementById('notesViewTabs');
+      if (!panel || !tabs) return;
+      tabs.addEventListener('click', event => {
+        const tab = event.target.closest('[data-nv-tab]')?.dataset.nvTab;
+        if (!tab) return;
+        suggestionUi.tab = tab;
+        renderNotesViewTabs();
+        renderSuggestionsView();
+      });
+      panel.addEventListener('click', event => {
+        if (event.target.closest('a')) return;
+        const toggle = event.target.closest('[data-sugg-toggle]')?.dataset.suggToggle;
+        if (toggle) {
+          if (suggestionUi.selected.has(toggle)) suggestionUi.selected.delete(toggle);
+          else suggestionUi.selected.add(toggle);
+          if (suggestionUi.status && !suggestionUi.statusError) suggestionUi.status = '';
+          renderSuggestionsView();
+          return;
+        }
+        if (event.target.closest('[data-sugg-all]')) {
+          const all = suggestionUi.items.length > 0 && suggestionUi.selected.size === suggestionUi.items.length;
+          suggestionUi.selected = all ? new Set() : new Set(suggestionUi.items.map(item => item.id));
+          renderSuggestionsView();
+          return;
+        }
+        if (event.target.closest('[data-sugg-approve]')) {
+          approveSelectedSuggestions();
+          return;
+        }
+        const dismiss = event.target.closest('[data-sugg-dismiss]')?.dataset.suggDismiss;
+        if (dismiss) dismissSuggestion(dismiss);
+      });
+      // A picture whose link is gone takes its frame with it.
+      panel.addEventListener('error', event => {
+        if (event.target?.matches?.('[data-sugg-img]')) event.target.closest('.sugg-thumb')?.remove();
+      }, true);
+      document.getElementById('adminSuggestBtn')?.addEventListener('click', () => openNotesView('suggestions'));
+
+      // Looks at the marker as the page starts (once the store's address is
+      // known), every few minutes, when the screen is shown or comes back
+      // online, and - at most once a minute - when it is touched.
+      const boot = () => {
+        if (suggestionsMarkerUrl()) pollSuggestionMarker('boot');
+        else setTimeout(boot, 3000);
+      };
+      setTimeout(boot, 1200);
+      setInterval(() => {
+        if (document.visibilityState !== 'hidden') pollSuggestionMarker('timer');
+      }, SUGG_MARKER_POLL_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') pollSuggestionMarker('visible');
+      });
+      window.addEventListener('online', () => pollSuggestionMarker('online'));
+      window.addEventListener('pointerdown', () => pollSuggestionMarker('touch'), { capture: true, passive: true });
+      // A tip whose time passes while the screen is on leaves by itself.
+      setInterval(() => {
+        if (suggestionUi.items.some(item => item.expiresAt && Date.parse(item.expiresAt) <= Date.now())) applySuggestionList(suggestionUi.items);
+      }, 60 * 1000);
+    }
+
     // --- The note chip under the clock ------------------------------------
     //
     // Shown beside the to-do chip while there is a note; a tap shows them
-    // all, to read. They are written and changed in the Q panel only.
+    // all, to read. They are written and changed in the Q panel only. While
+    // calendar suggestions are waiting it is shown too, with a small dot and
+    // the number of new ones, and opens on them.
     const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5v-9a2 2 0 0 0-2-2h-13a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9z"/><path d="M14.5 20.5v-4a2 2 0 0 1 2-2h4"/><path d="M7.5 8.5h9M7.5 12.5h5"/></svg>';
 
     function noteChipHtml() {
       const count = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
-      if (!count) return '';
-      const label = count === 1 ? 'Read the note' : `Read the ${count} notes`;
-      return `<button class="clock-chip note-chip" type="button" data-note-chip aria-label="${label}" title="${label}">${NOTE_SVG}</button>`;
+      const waiting = suggestionUi.items.length;
+      if (!count && !waiting) return '';
+      const fresh = unseenSuggestionCount();
+      const parts = [];
+      if (fresh) parts.push(`${fresh} ${fresh === 1 ? 'nytt kalenderforslag' : 'nye kalenderforslag'}`);
+      else if (waiting) parts.push(`${waiting} kalenderforslag`);
+      if (count) parts.push(count === 1 ? 'Read the note' : `Read the ${count} notes`);
+      const label = parts.join(' · ');
+      return `<button class="clock-chip note-chip${fresh ? ' has-new' : ''}" type="button" data-note-chip aria-label="${label}" title="${label}">${NOTE_SVG}${fresh ? suggestionBadgeHtml(fresh) : ''}</button>`;
     }
 
     function renderNotesView() {
@@ -23511,19 +24227,28 @@ Cancel = choose whether to delete the whole series.`);
         : '<div class="cs-empty">No notes right now.</div>';
     }
 
-    function openNotesView() {
+    function openNotesView(tab = '') {
       if (!els.notesViewOverlay) return;
+      suggestionUi.tab = tab || defaultNotesViewTab();
+      suggestionUi.status = '';
+      suggestionUi.statusError = false;
       renderNotesView();
       els.notesViewOverlay.classList.remove('hidden');
+      renderNotesViewTabs();
+      renderSuggestionsView();
       els.notesViewOverlay.querySelector('.config-modal').scrollTop = 0;
+      pollSuggestionMarker('open');
     }
 
     function closeNotesView() {
       els.notesViewOverlay?.classList.add('hidden');
     }
 
+    // The phone has no note icon; it opens this sheet from the suggestions
+    // button by its task list, so the sheet is bound there too.
     function bindNotesView() {
-      if (adminMode || !els.notesViewOverlay) return;
+      if (!els.notesViewOverlay) return;
+      bindSuggestions();
       els.notesViewCloseBtn.addEventListener('click', closeNotesView);
       els.notesViewOverlay.addEventListener('click', event => {
         if (event.target === els.notesViewOverlay) closeNotesView();

@@ -1058,8 +1058,10 @@ or read stops the add before anything is saved.
 The same link is an MCP server (Streamable HTTP, stateless JSON), so it can be
 added as a custom connector in Claude or ChatGPT with the key in its URL. Its
 tools: `get_calendar`, `get_sofia_days` and, with the write key,
-`add_event`, `set_event_picture` and `delete_event` (`id`, and `date` or
-`series` for a repeating event). The read key lists only the first two.
+`add_event`, `set_event_picture`, `delete_event` (`id`, and `date` or
+`series` for a repeating event), `suggest_event` and `list_suggestions` (see
+[Calendar suggestions](#calendar-suggestions)). The read key lists only the
+first two.
 
 ### Costs
 
@@ -1074,6 +1076,145 @@ node --test scripts/test-ai.mjs
 npm install
 node --experimental-test-module-mocks --test scripts/test-ai-endpoint.mjs
 ```
+
+## Calendar suggestions
+
+An AI can tell two things apart:
+
+- **A confirmed plan** ("I'm going"): added straight to the calendar with the
+  AI link's `add`, exactly as before (see [Adding](#adding)). No suggestion is
+  made.
+- **A tip** nobody has said yes to yet (NIO Day, a big game release): sent
+  with `suggest`. It waits in a private list, **Kalenderforslag**, and is not
+  in the calendar until somebody picks it and presses **Legg til valgte**.
+
+Nothing is generated on its own: a tip is only ever there because an AI with
+the write key sent it.
+
+### Sending a tip
+
+With `AI_API_KEY` (in the `Authorization: Bearer` header, not in a link that
+might be kept in a log), POST JSON to `/api/ai`:
+
+```json
+{ "action": "suggest", "title": "NIO Day", "start": "2027-01-09T19:00",
+  "end": "2027-01-09T22:00", "location": "Online",
+  "why": "The yearly NIO launch, streamed live.",
+  "url": "https://example.com/nio-day", "imageUrl": "https://example.com/nio.jpg",
+  "expires": "2027-01-09T22:00" }
+```
+
+- `title`, `start` and `why` are needed. Times without an offset are Oslo
+  time; a date alone is a tip for that day, shown as *tid ikke oppgitt*.
+- `url` and `imageUrl` must be public `https`/`http` links (no private or
+  local addresses, no user name or password in them).
+- `expires` is optional: by default a tip runs out when its event ends (or, with
+  no end, at the end of its day in Oslo). A tip that has run out is hidden on
+  every screen and cannot be added.
+- **The same tip twice is one tip**: the id comes from the title (any case) and
+  the start, so sending it again answers `exists` and changes nothing, also
+  after it was added or turned down. A tip that is already in the calendar (the
+  same title at the same time) answers `in-calendar` and is not suggested.
+- The reply is `201` with `"status": "suggested"` and the tip's `id`
+  (`sg` and 16 hex digits); `200` with `exists` or `in-calendar` otherwise.
+  A read key gets `403`, no key `401`.
+- At most 100 tips can wait at once.
+
+What became of them: `GET /api/ai?action=suggestions&format=json` with the same
+header (or POST `{"action": "suggestions"}`), optionally with
+`status=pending|approved|dismissed|expired`. Each has its `status`; an added one
+also has the `eventId` of the event it became, which the calendar read
+(`GET /api/ai?format=json`) then lists. Over MCP the tools are `suggest_event`
+and `list_suggestions`.
+
+### On the screens
+
+- **The wall**: while tips are waiting, the note icon under the clock shows,
+  even with no notes. With new ones it gets a small orange dot with how many
+  are new. The dot pulses three times when it appears and then stays still; it
+  does not move at all with *reduce motion* (`prefers-reduced-motion`). A tip
+  counts as new until the list has been opened on that screen.
+- **The phone**: the same icon, with the dot, sits next to *Upcoming tasks*,
+  the part the phone opens on. It is only there while tips are waiting.
+- The icon opens one sheet with two tabs, **Kalenderforslag** and **Notes**
+  (the tabs only when there are both). The notes tab is the notes view as it
+  was.
+- Each tip shows its name, its day and time in Oslo time (also on a screen set
+  to another time zone), the place, **Hvorfor** (the reason), **Åpne lenke**
+  for its page and its picture. Soonest first.
+- Tap tips to pick them (**Velg alle** / **Velg ingen**), then **Legg til
+  valgte (n)**: only the picked ones become events, in one request. The rest
+  stay, or are turned down one by one with **Avvis**.
+- The text in this part is Norwegian; the rest of the app is not changed.
+
+### What an added tip becomes
+
+A family event (never work) with the tip's title, time and place, its page in
+the note, and its picture copied into the Blob store as for the AI link's
+`add` (a picture that cannot be fetched leaves the event without one, or with a
+stock picture, and the reply says so). It is not repeating, has no email
+reminder, and is marked `homeOnly`, which keeps it out of the weekly and
+end-of-day email digests and the TV album. No invitation, email or Google
+event is made for a tip, before or after it is added.
+
+The reason is *not* copied into the event: events are readable by every screen
+(see below), and the reason stays in the private list.
+
+### Adding twice cannot make two events
+
+Each tip has its event id fixed in advance (`sugg-` and the tip's 16 hex
+digits). Adding goes through `/api/events` with the admin PIN as one `PATCH
+{"addEvents": [...]}`, which skips an id that is already there, and links a
+tip to an event with the same title and time that somebody added by hand.
+Only then is the tip marked as added. So:
+
+- Two screens pressing **Legg til valgte** at once: one event each.
+- The events saved but the list not (a timeout in between): the screen says so
+  and tries again by itself; the retry finds the events and only marks the
+  tips. Nothing is added twice.
+- The events not saved: nothing changed; the retry adds them.
+
+### Where it is kept, and who can see it
+
+The list is one blob, `home-organizer/suggestions.sealed.json`, sealed with
+AES-256-GCM like the TV's refresh token (the key is derived from
+`BLOB_READ_WRITE_TOKEN`; nothing else to set up). It is not in
+`events.json`, which every screen reads without a key. It is read out only by:
+
+- `/api/suggestions` (the screens), behind the admin PIN in `X-Admin-Pin`.
+  `GET` lists the waiting tips; POST `{"action": "approve", "ids": [...]}` or
+  `{"action": "dismiss", "ids": [...]}`. Answers are `no-store`.
+- `/api/ai` with the write key (above). The read key cannot see or send tips.
+
+The only public part is `home-organizer/suggestions-version.json`, holding a
+random version and nothing else. A screen with the admin PIN reads it (a
+cached CDN read, no function call) every five minutes while the page is in
+view, when it comes back into view, when it is touched and when the sheet is
+opened, and only fetches the list when it has changed. A screen without the
+PIN shows nothing. The list is kept in memory, not in the browser's storage.
+
+If `BLOB_READ_WRITE_TOKEN` is changed, the old list can no longer be opened:
+`/api/suggestions` says so, and deleting the blob starts an empty list.
+
+Tips that were added or turned down are kept 120 days (so the AI sending them
+again does not bring them back); tips that ran out are dropped after 30 days.
+
+### Files and tests
+
+`api/_suggestions.js` (the rules, no Blob calls), `api/_suggestion-store.js`
+(the sealed blob), `api/suggestions/index.js` (the screens' endpoint) and the
+`suggest` / `suggestions` actions in `api/ai/index.js`.
+
+```txt
+npm install
+node --experimental-test-module-mocks --test scripts/test-suggestions.mjs
+```
+
+The tests use a fake Blob store and made-up tips: a confirmed plan going
+straight in, five tips with four added in one go, adding twice, a half-done
+add and its retry, two screens at once, access without and with the wrong
+key or PIN, expiry, and that `homeOnly` events stay out of the digests and the
+TV album.
 
 ## To-do list
 
