@@ -757,6 +757,8 @@ A task that names Sofia gets a pink glowing ring and hearts floating up around i
 "Names Sofia" means the word *Sofia* in its title, place or note, in any case, and
 also *Sofias* or *Sofia's* (so "Sofias bursdag" and "Hente sofia" count), but not
 a longer word that only starts with it (*Sofiahallen*), nor *Sofie* or *Sophia*.
+One added in work hours (Monday to Friday, 08:00–16:00) goes on the work
+calendar too; see *Which tasks are work*.
 
 None of it shows before **1 December 2026** (from midnight, in the screen's own
 time zone); from then on it is always on. The wall redraws every minute, so it
@@ -927,6 +929,25 @@ work mode, with or without the family calendar shown.
   then keeps the stored one, and a task without one is family.
 - A task on both calendars is marked *Work* nowhere: it belongs to the family
   as much as to work. It takes its stock picture from the family's library.
+- **Sofia's tasks in work hours go on both by themselves.** A task that names
+  Sofia (see *Sofia's tasks*) and is added to the family calendar goes on both
+  when it falls in work hours: **Monday to Friday, with some of it between
+  08:00 and 16:00** Oslo time. A task with no end counts at its start, so one
+  at 15:30 is in and one at 16:00 is out; one from 07:30 to 08:30 is in. A
+  yearly task is left alone (it falls on another weekday every year, and is
+  mostly a birthday), and only its first day counts for a task that runs past
+  midnight.
+  - Only when it is **added**: a task already in the calendar is never moved,
+    and moving one back to *Family* afterwards sticks. A task added to the work
+    calendar stays there.
+  - It goes for every way in: the editor on the wall, the phone and the admin
+    page (the status line says *It names Sofia and is in work hours, so it is
+    on the work calendar too*), the AI link (its reply says the same) and an
+    approved calendar suggestion.
+  - The rule is `api/_sofia-work.js`, which decides on the server. The wall
+    has a copy, `sofiaJoinsWork` in `index.html`, so the task it shows at once
+    is the one the server stores; `scripts/test-ai.mjs` runs both on the same
+    cases and fails if they differ. Change both together.
 - The **weekly Sunday email** and the **end-of-day new tasks** email are the
   family's digests and leave work tasks out (tasks on both calendars are in).
   A work task's own email reminder, which somebody switched on for it, is still
@@ -1005,7 +1026,8 @@ or, for an AI that can only open links,
 - Only `title` and `start` are needed. Times without an offset are Oslo time;
   a date alone is put at 09:00 (the reply says so). `repeat` is `none`,
   `weekly`, `biweekly` or `yearly`; `scope` is `family` (default), `work` or
-  `both`.
+  `both`. A family task that names Sofia and falls in work hours goes on both
+  (see *Which tasks are work*), and the reply says so.
 - **The same add twice adds one task**: the same title (any case) at the same
   time on the same calendar answers *Already in the calendar* and changes
   nothing. A link opened twice, or a retried request, cannot double a task.
@@ -1182,7 +1204,8 @@ then lists the added event under that id. Over MCP the tools are
 
 ### What an added tip becomes
 
-A family event (never work) with the tip's title, time and place, its page in
+A family event (never work only; one that names Sofia in work hours is on
+both calendars, see *Which tasks are work*) with the tip's title, time and place, its page in
 the note, and its picture copied into the Blob store as for the AI link's
 `add` (a picture that cannot be fetched leaves the event without one, or with a
 stock picture, and the reply says so). It is not repeating, has no email

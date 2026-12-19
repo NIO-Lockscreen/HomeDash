@@ -528,6 +528,18 @@ test('"Nytt forslag": the admin PIN alone can put a tip in the queue, with pictu
   assert.equal(after.json.event.id, event.id);
 });
 
+test("an approved tip that names Sofia, in work hours, goes on both calendars", async () => {
+  let n = 30;
+  while (new Date(`${dayFromNow(n)}T12:00:00Z`).getUTCDay() !== 1) n += 1;
+  const made = await admin('POST', { action: 'suggest', title: 'Sofias skolekonsert', start: `${dayFromNow(n)}T13:00`, why: 'Konsert på skolen.' });
+  assert.equal(made.status, 201, made.text);
+  const approved = await admin('POST', { action: 'approve', ids: [made.json.suggestion.id] });
+  assert.equal(approved.json.results[0].status, 'added', approved.text);
+  const event = storedEvents().find(item => item.id === eventIdFor(made.json.suggestion.id));
+  assert.equal(event.scope, 'both');
+  assert.equal(event.homeOnly, true);
+});
+
 test('"Nytt forslag" with a date only, and a tip that is already a plan in the calendar', async () => {
   const dateOnly = await admin('POST', { action: 'suggest', title: 'Testslipp uten tid', start: dayFromNow(45), why: 'Bare datoen er kjent.' });
   assert.equal(dateOnly.status, 201, dateOnly.text);

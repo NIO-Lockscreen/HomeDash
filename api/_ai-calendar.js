@@ -368,7 +368,7 @@ export function helpLines({ base, key, canWrite }) {
     'or by POSTing JSON to the same URL: {"title": "...", "start": "...", "end": "...", "location": "...", "note": "...", "repeat": "none|weekly|biweekly|yearly", "scope": "family|work|both", "imageUrl": "https://...", "imageBase64": "<base64 or data: URI>"}.',
     '',
     `- \`start\`/\`end\` without an offset are local ${organizerTimeZone()} time. A date alone is put at ${String(DATE_ONLY_HOUR).padStart(2, '0')}:00.`,
-    '- Only `title` and `start` are needed. `scope` defaults to family; `both` puts it on the family and the work calendar. Adding the same title at the same time again changes nothing.',
+    '- Only `title` and `start` are needed. `scope` defaults to family; `both` puts it on the family and the work calendar. A family event that names Sofia and falls in work hours (Monday to Friday, 08:00–16:00) goes on both by itself. Adding the same title at the same time again changes nothing.',
     '- Pictures: JPEG, PNG, WebP or GIF up to 4 MB, from a public URL (`image`/`imageUrl`) or as base64 (`imageBase64`, POST only). A task without one may get a stock picture by its title.',
     `- A picture for a task already there: ${at({ action: 'picture', id: '<id>', image: 'https://example.com/photo.jpg' })} (or POST {"action": "picture", "id": "...", "imageUrl": "..."}).`,
     '',

@@ -20,6 +20,7 @@ import {
 } from './_daughter-periods.js';
 import { normalizeTodos, applyTodoChanges, todoChangesSurvived } from './_todos.js';
 import { normalizeNotes, applyNoteChanges, noteChangesSurvived } from './_notes.js';
+import { scopeForNewTask } from './_sofia-work.js';
 import {
   normalizeStockLibrary,
   seedStockLibrary,
@@ -859,7 +860,8 @@ function sameTitleAndStart(event, input) {
 // changed: an id the calendar already has, or the same title at the same time
 // on the family calendar, counts as done and is linked instead. So an approval
 // pressed twice, sent from two screens, or retried after it stopped half way
-// cannot add an event twice. Family only, no reminder, no repeat, `homeOnly`.
+// cannot add an event twice. Family only (both calendars for one of Sofia's in
+// work hours), no reminder, no repeat, `homeOnly`.
 // Resolves to the stored document plus { verified, linked: {id: eventId},
 // created: [eventId] }.
 async function addSuggestedEvents(value) {
@@ -911,7 +913,8 @@ async function addSuggestedEvents(value) {
       let event = cleanEvent({
         ...input,
         id,
-        scope: 'family',
+        // Family, or both for one of Sofia's in work hours (_sofia-work.js).
+        scope: scopeForNewTask('family', { ...input, repeat: 'none' }),
         repeat: 'none',
         completed: false,
         completedDates: [],
@@ -986,6 +989,11 @@ export default async function handler(req, res) {
       let imageReleased = false;
       // The stock word the saved task's picture came from, for the reply.
       let stockWordShown = '';
+      // Set when this request adds a family task of Sofia's in work hours, which
+      // then goes on both calendars (see _sofia-work.js). Kept for the request's
+      // later attempts: one that finds the task its own earlier attempt added
+      // must not take it off the work calendar again.
+      let joinsWork = false;
       // One stamp for the whole request, not one per attempt: every retry then
       // writes a byte-identical event, so a read-back that is one generation
       // behind still confirms the change instead of reporting it as lost.
@@ -1012,7 +1020,9 @@ export default async function handler(req, res) {
         // Which calendar the task is on after this save, and so which stock
         // library it takes its pictures from: the family's or the work one (a
         // task on both calendars takes the family's).
-        const taskScope = cleanEventScope(payload.scope ?? previousEvent?.scope);
+        const askedScope = cleanEventScope(payload.scope ?? previousEvent?.scope);
+        if (created) joinsWork = scopeForNewTask(askedScope, payload) !== askedScope;
+        const taskScope = joinsWork ? 'both' : askedScope;
         // A stock picture of a word the title no longer names - "Tannlege"
         // retitled "Middag" - goes the same way, and so does one from the other
         // calendar's library when the task moves between family and work.
@@ -1070,7 +1080,8 @@ export default async function handler(req, res) {
               }
               : stampsKeptKind
                 ? { imageInheritedKeyword: stampsKeptKind }
-                : {})
+                : {}),
+            scope: taskScope
           },
           previousEvent || {},
           writeStamp

@@ -216,6 +216,45 @@ test('a task on both calendars is stored as both and read with either', async ()
   assert.ok(!titles.includes('Kino'));
 });
 
+// /api/events itself, with the admin PIN, as the wall and the phone send it.
+async function callEventsApi(method, body) {
+  const { default: events } = await import('../api/events.js');
+  const req = Readable.from([JSON.stringify(body)]);
+  req.method = method;
+  req.url = '/api/events';
+  req.headers = { host: 'home.example', 'content-type': 'application/json', 'x-admin-pin': process.env.ADMIN_PIN };
+  let raw = '';
+  const res = { statusCode: 200, setHeader() {}, getHeader() {}, end(chunk) { if (chunk) raw += String(chunk); } };
+  await events(req, res);
+  return { status: res.statusCode, json: JSON.parse(raw || '{}') };
+}
+
+test("Sofia's tasks added in work hours go on the work calendar too", async () => {
+  // 11 Jan 2027 is a Monday, 16 Jan a Saturday.
+  const pickup = await call('POST', { key: WRITE_KEY }, { body: { title: 'Hente Sofia', start: '2027-01-11T14:00', end: '2027-01-11T14:30' } });
+  assert.equal(pickup.status, 201, pickup.text);
+  assert.match(pickup.json.text, /\(family \+ work\).*on the work calendar too/);
+  assert.equal(storedEvents().find(e => e.title === 'Hente Sofia').scope, 'both');
+
+  const saturday = await call('POST', { key: WRITE_KEY }, { body: { title: 'Sofia fotball', start: '2027-01-16T10:00' } });
+  assert.equal(saturday.status, 201, saturday.text);
+  assert.equal(storedEvents().find(e => e.title === 'Sofia fotball').scope, 'family');
+  const evening = await call('POST', { key: WRITE_KEY }, { body: { title: 'Sofia trening', start: '2027-01-11T17:00' } });
+  assert.equal(storedEvents().find(e => e.title === 'Sofia trening').scope, 'family', evening.text);
+  const asWork = await call('POST', { key: WRITE_KEY }, { body: { title: 'Sofia møte', start: '2027-01-11T10:00', scope: 'work' } });
+  assert.equal(storedEvents().find(e => e.title === 'Sofia møte').scope, 'work', asWork.text);
+
+  // Added from the wall: on both. Moved back to Family afterwards, it stays.
+  const added = await callEventsApi('POST', { id: 'local-sofia-1', title: 'Sofia lege', start: '2027-01-12T09:00:00.000Z', scope: 'family' });
+  assert.equal(added.status, 201, JSON.stringify(added.json));
+  assert.equal(added.json.event.scope, 'both');
+  const moved = await callEventsApi('PUT', { ...added.json.event, scope: 'family' });
+  assert.equal(moved.json.event.scope, 'family');
+  const edited = await callEventsApi('PUT', { ...moved.json.event, note: 'Ta med helsekort' });
+  assert.equal(edited.json.event.scope, 'family');
+  assert.equal(storedEvents().find(e => e.id === 'local-sofia-1').scope, 'family');
+});
+
 test('the read key cannot write', async () => {
   const res = await call('GET', { key: READ_KEY, action: 'add', title: 'Nope', start: '2026-12-24T10:00' });
   assert.equal(res.status, 403);

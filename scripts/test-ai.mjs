@@ -24,6 +24,7 @@ import {
   eventScope,
   describeTask
 } from '../api/_ai-calendar.js';
+import { WORK_HOURS, sofiaJoinsWork, scopeForNewTask } from '../api/_sofia-work.js';
 
 const TZ = 'Europe/Oslo';
 const span = periods => periods.map(p => `${p.start}..${p.end}`);
@@ -231,4 +232,55 @@ test('the text read has the days, Sofia, and how to add only for the write key',
   assert.equal(json.sofia.today, true);
   assert.equal(json.events[0].sofiaDay, true);
   assert.equal(json.events.find(e => e.id === 'e2').sofiaDay, false);
+});
+
+// Oslo wall-clock times. 11 Jan 2027 is a Monday, 15 Jan a Friday, 16 Jan a
+// Saturday; 14 Jun 2027 is a Monday in summer time.
+const SOFIA_WORK_CASES = [
+  // [what, task, joins the work calendar]
+  ['a pickup at 14:00 on a Monday', { title: 'Hente Sofia', start: '2027-01-11T14:00:00+01:00' }, true],
+  ['the first minute of work', { title: 'Sofia lege', start: '2027-01-11T08:00:00+01:00' }, true],
+  ['the last minute of work', { title: 'Sofia lege', start: '2027-01-11T15:59:00+01:00' }, true],
+  ['16:00 sharp, with no end', { title: 'Sofia lege', start: '2027-01-11T16:00:00+01:00' }, false],
+  ['07:59, with no end', { title: 'Levere Sofia', start: '2027-01-11T07:59:00+01:00' }, false],
+  ['07:30 to 08:30, into the morning', { title: 'Levere Sofia', start: '2027-01-11T07:30:00+01:00', end: '2027-01-11T08:30:00+01:00' }, true],
+  ['07:00 to 08:00, ending as work starts', { title: 'Levere Sofia', start: '2027-01-11T07:00:00+01:00', end: '2027-01-11T08:00:00+01:00' }, false],
+  ['15:30 to 16:30, out of the afternoon', { title: 'Sofia tannlege', start: '2027-01-15T15:30:00+01:00', end: '2027-01-15T16:30:00+01:00' }, true],
+  ['16:00 to 17:00', { title: 'Sofia trening', start: '2027-01-15T16:00:00+01:00', end: '2027-01-15T17:00:00+01:00' }, false],
+  ['a Saturday morning', { title: 'Sofia fotball', start: '2027-01-16T10:00:00+01:00' }, false],
+  ['summer time, 08:30 Oslo', { title: 'Hente Sofia', start: '2027-06-14T08:30:00+02:00' }, true],
+  ['15:30 UTC on a winter Friday is 16:30 in Oslo', { title: 'Hente Sofia', start: '2027-01-15T15:30:00Z' }, false],
+  ['23:30 UTC on Sunday is Monday 00:30 in Oslo', { title: 'Hente Sofia', start: '2027-01-10T23:30:00Z' }, false],
+  ['past midnight, from the evening before', { title: 'Sofia overnatting', start: '2027-01-11T20:00:00+01:00', end: '2027-01-12T10:00:00+01:00' }, false],
+  ['from the afternoon into the next day', { title: 'Sofia tur', start: '2027-01-11T15:00:00+01:00', end: '2027-01-12T10:00:00+01:00' }, true],
+  ['Sofia only in the place', { title: 'Foreldremøte', location: "Sofia's skole", start: '2027-01-11T12:00:00+01:00' }, true],
+  ['Sofia only in the note', { title: 'Tannlege', note: 'Ta med sofia', start: '2027-01-11T12:00:00+01:00' }, true],
+  ['a task that does not name her', { title: 'Tannlege', start: '2027-01-11T12:00:00+01:00' }, false],
+  ['a longer word that starts with her name', { title: 'Sofiahallen', start: '2027-01-11T12:00:00+01:00' }, false],
+  ['a yearly task (a birthday)', { title: 'Sofias bursdag', start: '2027-01-11T10:00:00+01:00', repeat: 'yearly' }, false],
+  ['a weekly task', { title: 'Hente Sofia', start: '2027-01-11T14:00:00+01:00', repeat: 'weekly' }, true],
+  ['no valid start', { title: 'Hente Sofia', start: 'soon' }, false]
+];
+
+test("Sofia's tasks in work hours join the work calendar", () => {
+  for (const [what, task, joins] of SOFIA_WORK_CASES) {
+    assert.equal(sofiaJoinsWork(task, TZ), joins, what);
+  }
+  const pickup = { title: 'Hente Sofia', start: '2027-01-11T14:00:00+01:00' };
+  assert.equal(scopeForNewTask('family', pickup, TZ), 'both');
+  assert.equal(scopeForNewTask('work', pickup, TZ), 'work');
+  assert.equal(scopeForNewTask('both', pickup, TZ), 'both');
+  assert.equal(scopeForNewTask('family', { ...pickup, title: 'Tannlege' }, TZ), 'family');
+});
+
+test("the wall's copy of the work-hours rule is the server's", () => {
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const name = /\n {4}(const SOFIA_NAME = .*;)\n/.exec(html);
+  const block = /\n {4}(const SOFIA_WORK_HOURS = [\s\S]*?\n {4}function sofiaJoinsWork\(event\) \{[\s\S]*?\n {4}\})\n/.exec(html);
+  assert.ok(name && block, 'sofiaJoinsWork not found in index.html');
+  const wall = new Function(`${name[1]}\n${block[1]}\nreturn { SOFIA_WORK_HOURS, sofiaJoinsWork };`)();
+  assert.deepEqual(wall.SOFIA_WORK_HOURS, WORK_HOURS);
+  for (const [what, task, joins] of SOFIA_WORK_CASES) {
+    assert.equal(wall.sofiaJoinsWork(task), joins, `wall: ${what}`);
+  }
 });

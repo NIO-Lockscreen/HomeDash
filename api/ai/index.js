@@ -40,6 +40,7 @@ import {
   taskFromInput,
   findSameTask,
   describeTask,
+  eventScope,
   isDateKey
 } from '../_ai-calendar.js';
 import { aiView } from '../_suggestions.js';
@@ -385,6 +386,9 @@ async function addTask(input) {
   const { status, payload } = await callEvents('POST', { body: { ...task, ...(image || {}) } });
   if (status >= 300) throw httpError(status, payload.error || 'Could not add the task.');
   const event = payload.event || {};
+  if (eventScope(task) === 'family' && eventScope(event) === 'both') {
+    notes.push('It names Sofia and is in work hours, so it is on the work calendar too.');
+  }
   const pictureText = image
     ? ' With the picture.'
     : payload.imageAutoFilled && payload.imageStock?.word
@@ -595,7 +599,7 @@ const WRITE_TOOLS = [
         location: { type: 'string', maxLength: 90 },
         note: { type: 'string', maxLength: 300 },
         repeat: { type: 'string', enum: ['none', 'weekly', 'biweekly', 'yearly'], description: 'Default none.' },
-        scope: { type: 'string', enum: ['family', 'work', 'both'], description: 'Which calendar: family, work, or both (shows on both). Default family.' },
+        scope: { type: 'string', enum: ['family', 'work', 'both'], description: "Which calendar: family, work, or both (shows on both). Default family. A family event that names Sofia and is on a weekday between 08:00 and 16:00 goes on both." },
         image_url: { type: 'string', description: 'A public link to a JPEG, PNG, WebP or GIF picture (up to 4 MB) for the event.' },
         image_base64: { type: 'string', description: 'The picture itself as base64 or a data: URI, instead of image_url.' }
       }

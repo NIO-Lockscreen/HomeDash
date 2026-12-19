@@ -9623,6 +9623,51 @@
       return Boolean(event) && Date.now() >= SOFIA_FROM && SOFIA_NAME.test([event.title, event.location, event.note].filter(Boolean).join(' '));
     }
 
+    // A new family task that names Sofia and falls in work hours goes on the
+    // work calendar too, as a task on both: Monday to Friday, with some of it
+    // between 08:00 and 16:00 Oslo time (no end: at its start, so 16:00 is
+    // outside). Not a yearly task, which lands on another weekday every year.
+    // Only when it is added: moving it back to Family afterwards sticks. The
+    // server's rule is api/_sofia-work.js and decides for every way in; this
+    // copy makes the task this screen shows at once the one the server stores.
+    // scripts/test-ai.mjs fails if the two copies' hours differ.
+    const SOFIA_WORK_HOURS = { from: '08:00', to: '16:00' };
+    const SOFIA_WORK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    let sofiaWorkClock = null;
+
+    // Day, weekday and minute of the day in Oslo, or the screen's own time on
+    // a browser without time zones.
+    function sofiaWorkParts(date) {
+      try {
+        sofiaWorkClock = sofiaWorkClock || new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23'
+        });
+        const part = Object.fromEntries(sofiaWorkClock.formatToParts(date).map(item => [item.type, item.value]));
+        return { day: `${part.year}-${part.month}-${part.day}`, weekday: part.weekday, minute: Number(part.hour) * 60 + Number(part.minute) };
+      } catch {
+        return { day: date.toDateString(), weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getDay()], minute: date.getHours() * 60 + date.getMinutes() };
+      }
+    }
+
+    function sofiaJoinsWork(event) {
+      if (!event || !SOFIA_NAME.test([event.title, event.location, event.note].filter(Boolean).join(' '))) return false;
+      if (String(event.repeat || 'none') === 'yearly') return false;
+      const start = new Date(event.start);
+      if (!event.start || Number.isNaN(start.getTime())) return false;
+      const from = sofiaWorkParts(start);
+      if (!SOFIA_WORK_DAYS.includes(from.weekday)) return false;
+      let endMinute = from.minute;
+      const end = new Date(event.end);
+      if (event.end && !Number.isNaN(end.getTime()) && end > start) {
+        const to = sofiaWorkParts(end);
+        endMinute = to.day === from.day ? to.minute : 24 * 60;
+      }
+      const minutesOf = clock => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+      return from.minute < minutesOf(SOFIA_WORK_HOURS.to)
+        && Math.max(endMinute, from.minute + 1) > minutesOf(SOFIA_WORK_HOURS.from);
+    }
+
     function sofiaAuraHtml(kind, style = '') {
       const hearts = (kind === 'inside' ? SOFIA_HEARTS_INSIDE : SOFIA_HEARTS_AROUND)
         .map(([x, y, size, dx, rise, dur, delay]) => `<i class="sofia-heart" style="left:${x}%;top:${y}%;--s:${size}px;--dx:${dx}px;--rise:${rise}px;--dur:${dur}s;--delay:${-delay}s"></i>`)
@@ -18718,9 +18763,17 @@ Cancel = choose whether to delete the whole series.`);
             scope: eventScope({ scope: document.getElementById('scopeInput')?.value }),
             featured: els.featuredInput.checked
           };
+          // A new family task of Sofia's in work hours goes on both calendars
+          // (see sofiaJoinsWork), as the server would put it.
+          const joinsWork = !payload.id && payload.scope === 'family' && sofiaJoinsWork(payload);
+          if (joinsWork) payload.scope = 'both';
           const saved = await saveEvent(payload);
           resetForm();
-          const scopeNote = payload.scope === 'work' && !workMode.on ? ' Saved as a work task: it shows on screens in work mode.' : '';
+          const scopeNote = payload.scope === 'work' && !workMode.on
+            ? ' Saved as a work task: it shows on screens in work mode.'
+            : joinsWork
+              ? ' It names Sofia and is in work hours, so it is on the work calendar too.'
+              : '';
           setStatus(stockFill
             ? `Saved instantly on this device, with the stock picture for “${stockFill.word}”. Syncing to the server in the background.${scopeNote}`
             : releasesStaleStock
