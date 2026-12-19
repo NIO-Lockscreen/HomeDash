@@ -1088,13 +1088,24 @@ An AI can tell two things apart:
   with `suggest`. It waits in a private list, **Kalenderforslag**, and is not
   in the calendar until somebody picks it and presses **Legg til valgte**.
 
-Nothing is generated on its own: a tip is only ever there because an AI with
-the write key sent it.
+Nothing is generated on its own: a tip is only ever there because somebody
+sent it, with the AI link's write key or with the admin PIN.
 
 ### Sending a tip
 
-With `AI_API_KEY` (in the `Authorization: Bearer` header, not in a link that
-might be kept in a log), POST JSON to `/api/ai`:
+A tip can come in two ways, with the same checks and into the same private
+list. Neither needs a new key or PIN:
+
+- **With the admin PIN** (`ADMIN_PIN`, the PIN the phone and every save
+  already use): POST to `/api/suggestions` with the PIN in the `X-Admin-Pin`
+  header. This is what **Nytt forslag** on the screens sends (below), and an
+  agent that already adds events with the PIN can send tips this way, without
+  the AI link's key.
+- **With the AI link's write key** (`AI_API_KEY`, in the
+  `Authorization: Bearer` header, not in a link that might be kept in a log):
+  POST to `/api/ai`.
+
+The body is the same for both:
 
 ```json
 { "action": "suggest", "title": "NIO Day", "start": "2027-01-09T19:00",
@@ -1117,15 +1128,23 @@ might be kept in a log), POST JSON to `/api/ai`:
   same title at the same time) answers `in-calendar` and is not suggested.
 - The reply is `201` with `"status": "suggested"` and the tip's `id`
   (`sg` and 16 hex digits); `200` with `exists` or `in-calendar` otherwise.
-  A read key gets `403`, no key `401`.
+  Without the PIN, or with a wrong one, `/api/suggestions` answers `401` and
+  stores nothing; the AI link answers `401` without its key and `403` for the
+  read key. An AI key is not an admin PIN, nor the other way round.
 - At most 100 tips can wait at once.
 
-What became of them: `GET /api/ai?action=suggestions&format=json` with the same
-header (or POST `{"action": "suggestions"}`), optionally with
-`status=pending|approved|dismissed|expired`. Each has its `status`; an added one
-also has the `eventId` of the event it became, which the calendar read
-(`GET /api/ai?format=json`) then lists. Over MCP the tools are `suggest_event`
-and `list_suggestions`.
+What became of them, with the PIN: `GET /api/suggestions?fresh=1` lists the
+tips that are waiting. An added tip's event is in the calendar
+(`/api/events`) under `sugg-` and the 16 hex digits of the tip's id (or under
+the id of the same plan, if somebody had already added it by hand). Sending
+the same tip again also answers with its `status` (`pending`, `approved`,
+`dismissed` or `expired`) and, once added, its `eventId`, and stores nothing
+new. With the AI link's
+key: `GET /api/ai?action=suggestions&format=json` (or POST
+`{"action": "suggestions"}`), optionally with
+`status=pending|approved|dismissed|expired`, lists them all. The calendar read
+then lists the added event under that id. Over MCP the tools are
+`suggest_event` and `list_suggestions`.
 
 ### On the screens
 
@@ -1134,11 +1153,25 @@ and `list_suggestions`.
   are new. The dot pulses three times when it appears and then stays still; it
   does not move at all with *reduce motion* (`prefers-reduced-motion`). A tip
   counts as new until the list has been opened on that screen.
-- **The phone**: the same icon, with the dot, sits next to *Upcoming tasks*,
-  the part the phone opens on. It is only there while tips are waiting.
+- **The phone** (and the admin page on a computer): the same icon, with the
+  dot, sits next to *Upcoming tasks*, the part the phone opens on. It is there
+  whenever the PIN is saved on the phone, also with no tips waiting, since it
+  leads to **Nytt forslag**.
 - The icon opens one sheet with two tabs, **Kalenderforslag** and **Notes**
   (the tabs only when there are both). The notes tab is the notes view as it
-  was.
+  was. While the sheet is open, the wall's *Full screen* and *Camera dimmer*
+  buttons step aside, so they cannot cover the sheet's buttons on a short
+  screen.
+- **Nytt forslag** (on any screen with the PIN saved: on the phone always,
+  through the icon; on the wall in the same sheet, which its note icon opens
+  while there are notes or tips) opens a form: **Navn**,
+  **Dato**, **Fra** and **Til** (optional; no *Fra* means a day without a time,
+  and a *Til* before *Fra* ends the next day), **Sted**, **Hvorfor**, **Lenke**
+  and **Bilde** (a link to a public picture). Times are Oslo time. **Legg i
+  forslagslisten** puts the tip in the list, not in the calendar; it is then
+  picked or turned down like any other. What is typed survives the sheet
+  being closed; **Avbryt** clears it. The screen it was typed on does not get
+  the dot for it; the others do.
 - Each tip shows its name, its day and time in Oslo time (also on a screen set
   to another time zone), the place, **Hvorfor** (the reason), **Åpne lenke**
   for its page and its picture. Soonest first.
@@ -1182,8 +1215,9 @@ AES-256-GCM like the TV's refresh token (the key is derived from
 `events.json`, which every screen reads without a key. It is read out only by:
 
 - `/api/suggestions` (the screens), behind the admin PIN in `X-Admin-Pin`.
-  `GET` lists the waiting tips; POST `{"action": "approve", "ids": [...]}` or
-  `{"action": "dismiss", "ids": [...]}`. Answers are `no-store`.
+  `GET` lists the waiting tips; POST `{"action": "suggest", ...}` (above),
+  `{"action": "approve", "ids": [...]}` or `{"action": "dismiss", "ids":
+  [...]}`. Answers are `no-store`.
 - `/api/ai` with the write key (above). The read key cannot see or send tips.
 
 The only public part is `home-organizer/suggestions-version.json`, holding a
@@ -1202,8 +1236,9 @@ again does not bring them back); tips that ran out are dropped after 30 days.
 ### Files and tests
 
 `api/_suggestions.js` (the rules, no Blob calls), `api/_suggestion-store.js`
-(the sealed blob), `api/suggestions/index.js` (the screens' endpoint) and the
-`suggest` / `suggestions` actions in `api/ai/index.js`.
+(the sealed blob, and `enqueueSuggestion`, which both ways in use),
+`api/suggestions/index.js` (the screens' endpoint) and the `suggest` /
+`suggestions` actions in `api/ai/index.js`.
 
 ```txt
 npm install
@@ -1213,8 +1248,10 @@ node --experimental-test-module-mocks --test scripts/test-suggestions.mjs
 The tests use a fake Blob store and made-up tips: a confirmed plan going
 straight in, five tips with four added in one go, adding twice, a half-done
 add and its retry, two screens at once, access without and with the wrong
-key or PIN, expiry, and that `homeOnly` events stay out of the digests and the
-TV album.
+key or PIN, expiry, that `homeOnly` events stay out of the digests and the
+TV album, and **Nytt forslag** with the PIN (stored sealed, the same tip twice,
+a tip already in the calendar, a date only, the same checks as the AI link,
+and refused without the PIN, with a wrong one or with an AI key).
 
 ## To-do list
 

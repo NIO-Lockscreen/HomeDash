@@ -469,3 +469,115 @@ test('MCP: suggest_event and list_suggestions with the write key', async () => {
   assert.equal(missing.json.result.isError, true);
   assert.match(missing.json.result.content[0].text, /why/);
 });
+
+// ------------------------------------------- "Nytt forslag" with the admin PIN
+
+test('"Nytt forslag": the admin PIN alone can put a tip in the queue, with picture and link, and nothing in the calendar', async () => {
+  const eventsBefore = storedEvents().length;
+  const input = {
+    action: 'suggest',
+    title: 'Testforslag fra skjermen',
+    start: `${dayFromNow(40)}T18:30`,
+    end: `${dayFromNow(40)}T20:00`,
+    location: 'Testhallen',
+    why: 'hemmelig-grunn-pin: lagt inn av en voksen med PIN.',
+    url: 'https://events.example/pin',
+    imageUrl: 'https://pics.example/nio.png'
+  };
+  const made = await admin('POST', input);
+  assert.equal(made.status, 201, made.text);
+  assert.equal(made.json.status, 'suggested');
+  assert.equal(made.headers['cache-control'], 'no-store, private');
+  const view = made.json.suggestion;
+  assert.match(view.id, /^sg[0-9a-f]{16}$/);
+  assert.equal(view.status, 'pending');
+  assert.equal(view.eventId, '');
+  assert.equal(view.why, input.why);
+  assert.equal(view.url, input.url);
+  assert.equal(view.imageUrl, input.imageUrl);
+  assert.equal(view.location, 'Testhallen');
+  // The reply carries the list, so the screen shows it at once.
+  assert.ok(made.json.suggestions.some(item => item.id === view.id));
+  // In the sealed queue, not readable in the stored blob, and not in the calendar.
+  assert.equal(storedQueue().items[view.id].status, 'pending');
+  assert.doesNotMatch(blobs.get(SUGGESTIONS_PATH).data.toString('utf8'), /hemmelig-grunn-pin|Testforslag/);
+  assert.equal(storedEvents().length, eventsBefore);
+  const publicRead = await invoke(eventsHandler, 'GET', '/api/events');
+  assert.doesNotMatch(publicRead.text, /hemmelig-grunn-pin|Testforslag fra skjermen/);
+  // The AI sees it too: one queue for both ways in.
+  const listed = await ai('GET', { action: 'suggestions', format: 'json' }, { headers: { authorization: `Bearer ${WRITE_KEY}` } });
+  assert.ok(listed.json.suggestions.some(item => item.id === view.id && item.status === 'pending'), listed.text);
+
+  // The same again is one tip.
+  const again = await admin('POST', { ...input, title: '  testforslag FRA skjermen ', why: 'annen grunn' });
+  assert.equal(again.status, 200, again.text);
+  assert.equal(again.json.status, 'exists');
+  assert.equal(again.json.suggestion.id, view.id);
+  assert.equal(storedQueue().items[view.id].why, input.why);
+
+  // Approved through the same endpoint: it becomes the family event, and a
+  // second "Nytt forslag" for it says so with the event's id.
+  const approved = await admin('POST', { action: 'approve', ids: [view.id] });
+  assert.equal(approved.status, 200, approved.text);
+  assert.equal(approved.json.results[0].status, 'added');
+  const event = storedEvents().find(item => item.id === eventIdFor(view.id));
+  assert.equal(event.scope, 'family');
+  assert.equal(event.homeOnly, true);
+  const after = await admin('POST', { ...input, start: `${dayFromNow(40)}T18:30` });
+  assert.equal(after.json.status, 'in-calendar');
+  assert.equal(after.json.event.id, event.id);
+});
+
+test('"Nytt forslag" with a date only, and a tip that is already a plan in the calendar', async () => {
+  const dateOnly = await admin('POST', { action: 'suggest', title: 'Testslipp uten tid', start: dayFromNow(45), why: 'Bare datoen er kjent.' });
+  assert.equal(dateOnly.status, 201, dateOnly.text);
+  assert.equal(dateOnly.json.suggestion.dateOnly, true);
+  // A plan somebody saved by hand: suggesting it adds nothing to the queue.
+  const plan = await ai('POST', { key: WRITE_KEY }, { body: { title: 'Testplan allerede lagt inn', start: `${dayFromNow(46)}T17:00` } });
+  assert.equal(plan.status, 201, plan.text);
+  const before = Object.keys(storedQueue().items).length;
+  const dup = await admin('POST', { action: 'suggest', title: 'testplan allerede lagt inn', start: `${dayFromNow(46)}T17:00`, why: 'x' });
+  assert.equal(dup.status, 200, dup.text);
+  assert.equal(dup.json.status, 'in-calendar');
+  assert.equal(Object.keys(storedQueue().items).length, before);
+});
+
+test('"Nytt forslag" is refused without the PIN, with a wrong PIN and with an AI key, and changes nothing', async () => {
+  const before = blobs.get(SUGGESTIONS_PATH).data.toString('utf8');
+  const putsBefore = putCount;
+  const input = { action: 'suggest', title: 'Skal ikke lagres', start: `${dayFromNow(50)}T19:00`, why: 'Tilgangstest.' };
+  const none = await admin('POST', input, null);
+  assert.equal(none.status, 401);
+  assert.equal(none.json.ok, false);
+  assert.doesNotMatch(none.text, /Skal ikke lagres/);
+  assert.equal((await admin('POST', input, '0000')).status, 401);
+  assert.equal((await admin('POST', input, '')).status, 401);
+  assert.equal((await admin('POST', input, `${PIN} `)).status, 401);
+  // The AI keys are not the admin PIN.
+  assert.equal((await invoke(suggestionsHandler, 'POST', '/api/suggestions', { body: input, headers: { authorization: `Bearer ${WRITE_KEY}` } })).status, 401);
+  assert.equal((await invoke(suggestionsHandler, 'POST', '/api/suggestions', { body: input, headers: { 'x-admin-pin': WRITE_KEY } })).status, 401);
+  // The read key still cannot suggest through the AI link.
+  assert.equal((await ai('POST', { key: READ_KEY }, { body: input })).status, 403);
+  assert.equal(putCount, putsBefore);
+  assert.equal(blobs.get(SUGGESTIONS_PATH).data.toString('utf8'), before);
+  assert.ok(!Object.values(storedQueue().items).some(item => item.title === 'Skal ikke lagres'));
+});
+
+test('"Nytt forslag" checks the tip like the AI link does', async () => {
+  const base = { action: 'suggest', title: 'Sjekk', start: `${dayFromNow(55)}T19:00`, why: 'x' };
+  const cases = [
+    [{ ...base, title: '' }, /title/],
+    [{ ...base, start: '' }, /start/],
+    [{ ...base, why: '' }, /why/],
+    [{ ...base, start: `${dayFromNow(-3)}T19:00` }, /already over/],
+    [{ ...base, url: 'http://10.0.0.8/intranett' }, /private/],
+    [{ ...base, imageUrl: 'javascript:alert(1)' }, /https/],
+    [{ ...base, url: 'https://user:pw@events.example/' }, /password/]
+  ];
+  for (const [body, message] of cases) {
+    const reply = await admin('POST', body);
+    assert.equal(reply.status, 400, `${JSON.stringify(body)} → ${reply.text}`);
+    assert.match(reply.json.error, message);
+  }
+  assert.ok(!Object.values(storedQueue().items).some(item => item.title === 'Sjekk'));
+});

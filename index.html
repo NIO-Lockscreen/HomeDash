@@ -4943,10 +4943,64 @@
     .sugg-status.is-error { color: #8d4138; }
     .sugg-status:empty { display: none; }
 
+    /* The kiosk buttons (full screen, camera dimmer) float over everything.
+       On a short screen (the Duo opened) the sheet reaches down to them and
+       they would cover its bottom buttons, so they step aside while it is
+       open. */
+    body:has(#notesViewOverlay:not(.hidden)) .screen-controls { opacity: 0; pointer-events: none; }
+
+    /* The intro and, for anyone with the PIN here, "Nytt forslag". */
+    .sugg-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .sugg-new {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 16px;
+      white-space: nowrap;
+    }
+
+    .sugg-new svg { width: 16px; height: 16px; display: block; flex: none; }
+
+    /* "Nytt forslag": the form that takes the list's place. */
+    .sugg-form { display: grid; gap: 12px; }
+    .sugg-field { gap: 6px; }
+    .sugg-field-label { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+    .sugg-opt { font-weight: 700; font-size: 12px; opacity: 0.8; }
+    .sugg-field input,
+    .sugg-field textarea { font-size: 16px; font-weight: 700; }
+    .sugg-field textarea { min-height: 84px; }
+
+    .sugg-when-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .sugg-hint {
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+
     @media (max-width: 780px), ((pointer: coarse) and (max-height: 520px)) {
       .sugg-bar { bottom: -16px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
       .sugg-bar .sugg-approve { flex: 1 1 0; min-width: 0; width: auto; }
       .sugg-thumb { width: 54px; height: 54px; }
+      /* The day gets its own row; the two times share the next. */
+      .sugg-when-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+      .sugg-when-row [data-sugg-field="date"] { grid-column: 1 / -1; }
+      .sugg-head { flex-direction: column; align-items: stretch; }
+      .sugg-new { align-self: flex-start; }
     }
 
     .notes-view-note {
@@ -17205,6 +17259,7 @@
       if (els.adminCalendarCard) els.adminCalendarCard.classList.toggle('hidden', !signedIn);
       if (!signedIn) closeEventEditor({ reset: false });
       else if (els.pinInput) els.pinInput.value = getPin();
+      renderAdminSuggestButton();
     }
 
     function showEventEditor() {
@@ -23739,7 +23794,8 @@ Cancel = choose whether to delete the whole series.`);
 
     // --- Calendar suggestions ------------------------------------------------
     //
-    // Tips an AI put forward (NIO Day, a big game night) wait in a private
+    // Tips an AI put forward (NIO Day, a big game night), or that somebody
+    // with the admin PIN typed in under "Nytt forslag", wait in a private
     // queue on the server until somebody picks them here and presses "Legg til
     // valgte"; only the picked ones become calendar events, on the family
     // calendar, with no invitation or email. See "Calendar suggestions" in
@@ -23770,8 +23826,22 @@ Cancel = choose whether to delete the whole series.`);
       markerPolling: false,
       markerLastPollAt: 0,
       staleRetryTimer: null,
-      seen: null
+      seen: null,
+      // 'list', or 'new' while "Nytt forslag" is open. The draft outlives a
+      // closed sheet; "Avbryt" or a saved tip clears it.
+      mode: 'list',
+      draft: null,
+      // Opened on purpose (the phone's button, "Nytt forslag"): the tab stays
+      // even with nothing waiting.
+      keepTab: false
     };
+    const PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
+    // Anyone with the admin PIN on this screen can put a tip in by hand, the
+    // same as the AI link does with its key.
+    function canSuggestHere() {
+      return Boolean(getPin().trim());
+    }
 
     function suggestionsMarkerUrl() {
       const url = String(state.syncVersionUrl || '');
@@ -23795,10 +23865,10 @@ Cancel = choose whether to delete the whole series.`);
     }
 
     // Opening the list counts as having seen what is in it: the dot goes.
-    function markSuggestionsSeen() {
+    function markSuggestionsSeen(ids = suggestionUi.items.map(item => item.id)) {
       const seen = suggestionSeenIds();
       const before = seen.size;
-      suggestionUi.items.forEach(item => seen.add(item.id));
+      ids.forEach(id => seen.add(id));
       if (seen.size === before) return;
       const kept = [...seen].slice(-300);
       suggestionUi.seen = new Set(kept);
@@ -23813,13 +23883,18 @@ Cancel = choose whether to delete the whole series.`);
       return `<span class="sugg-badge" aria-hidden="true">${count > 99 ? '99+' : count}</span>`;
     }
 
+    // On the phone (and the admin page on a computer) the button is there for
+    // anyone signed in with the PIN, also with nothing waiting, since it is
+    // the way to "Nytt forslag".
     function renderAdminSuggestButton() {
       const button = document.getElementById('adminSuggestBtn');
       if (!button || !adminMode) return;
       const waiting = suggestionUi.items.length;
       const fresh = unseenSuggestionCount();
-      button.classList.toggle('hidden', !waiting);
-      const label = fresh ? `${fresh} ${fresh === 1 ? 'nytt kalenderforslag' : 'nye kalenderforslag'}` : `${waiting} kalenderforslag`;
+      button.classList.toggle('hidden', !waiting && !canSuggestHere());
+      const label = fresh
+        ? `${fresh} ${fresh === 1 ? 'nytt kalenderforslag' : 'nye kalenderforslag'}`
+        : waiting ? `${waiting} kalenderforslag` : 'Kalenderforslag – legg inn et nytt forslag';
       const html = `${NOTE_SVG}${fresh ? suggestionBadgeHtml(fresh) : ''}`;
       if (button.dataset.html !== html) {
         button.dataset.html = html;
@@ -23887,8 +23962,9 @@ Cancel = choose whether to delete the whole series.`);
       const notes = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
       const waiting = suggestionUi.items.length;
       // A list that empties while open (all added or dismissed) stays on its
-      // tab, so the result can still be read.
-      const showSuggestions = waiting > 0 || (suggestionUi.tab === 'suggestions' && Boolean(suggestionUi.status));
+      // tab, so the result can still be read; so does one opened on purpose,
+      // for "Nytt forslag".
+      const showSuggestions = waiting > 0 || (suggestionUi.tab === 'suggestions' && (suggestionUi.keepTab || Boolean(suggestionUi.status)));
       if (!showSuggestions) suggestionUi.tab = 'notes';
       const both = showSuggestions && notes > 0;
       const tab = showSuggestions ? suggestionUi.tab : 'notes';
@@ -23934,6 +24010,16 @@ Cancel = choose whether to delete the whole series.`);
     function renderSuggestionsView() {
       const panel = document.getElementById('suggestionsView');
       if (!panel || panel.classList.contains('hidden')) return;
+      const canCreate = canSuggestHere();
+      if (suggestionUi.mode === 'new' && canCreate) {
+        renderSuggestionForm(panel);
+        return;
+      }
+      suggestionUi.mode = 'list';
+      if (panel.dataset.mode !== 'list') {
+        panel.dataset.mode = 'list';
+        panel.dataset.html = '';
+      }
       const items = suggestionUi.items;
       const ids = new Set(items.map(item => item.id));
       [...suggestionUi.selected].forEach(id => { if (!ids.has(id)) suggestionUi.selected.delete(id); });
@@ -23943,8 +24029,11 @@ Cancel = choose whether to delete the whole series.`);
       // the list is scrolled.
       const status = `<div class="status-line sugg-status${suggestionUi.statusError ? ' is-error' : ''}" role="status">${htmlEscape(suggestionUi.status)}</div>`;
       const html = `
-        <div class="sugg-intro">Forslag fra AI. Ingenting legges i kalenderen før du velger dem og trykker «Legg til valgte». De går bare til Home Dash, familiekalenderen – ingen invitasjoner, e-post eller Google.</div>
-        ${items.length ? `<div class="sugg-list">${items.map(suggestionItemHtml).join('')}</div>` : '<div class="cs-empty">Ingen kalenderforslag venter nå.</div>'}
+        <div class="sugg-head">
+          <div class="sugg-intro">Forslag fra AI eller lagt inn her. Ingenting legges i kalenderen før du velger dem og trykker «Legg til valgte». De går bare til Home Dash, familiekalenderen – ingen invitasjoner, e-post eller Google.</div>
+          ${canCreate ? `<button class="tiny-btn sugg-new" type="button" data-sugg-new${suggestionUi.busy ? ' disabled' : ''}>${PLUS_SVG}<span>Nytt forslag</span></button>` : ''}
+        </div>
+        ${items.length ? `<div class="sugg-list">${items.map(suggestionItemHtml).join('')}</div>` : `<div class="cs-empty">Ingen kalenderforslag venter nå.${canCreate ? ' Legg inn et med «Nytt forslag».' : ''}</div>`}
         ${items.length ? `
           <div class="sugg-bar">
             ${status}
@@ -23954,6 +24043,174 @@ Cancel = choose whether to delete the whole series.`);
       if (panel.dataset.html !== html) {
         panel.dataset.html = html;
         panel.innerHTML = html;
+      }
+    }
+
+    // --- "Nytt forslag" ---------------------------------------------------
+    //
+    // A tip typed in by hand: name, day, time, place, why, a public link and a
+    // public picture. It goes into the same private queue as the AI's tips,
+    // through /api/suggestions with this screen's admin PIN, and waits in the
+    // list like them; nothing is in the calendar until it is picked.
+
+    function suggestionTodayKey() {
+      return suggKeyFormat.format(new Date());
+    }
+
+    function emptySuggestionDraft() {
+      return { title: '', date: '', from: '', to: '', location: '', why: '', url: '', imageUrl: '' };
+    }
+
+    function suggestionFieldHtml(name, label, control, optional = '') {
+      return `<label class="sugg-field" data-sugg-field="${name}"><span class="sugg-field-label">${label}${optional ? ` <span class="sugg-opt">${optional}</span>` : ''}</span>${control}</label>`;
+    }
+
+    // The form is drawn once when it opens and is left alone afterwards, so a
+    // list arriving from the server while somebody types does not wipe what
+    // they wrote; only the status line and the busy state are kept up to date.
+    function renderSuggestionForm(panel) {
+      if (panel.dataset.mode !== 'new') {
+        const draft = { ...emptySuggestionDraft(), ...(suggestionUi.draft || {}) };
+        const value = key => htmlEscape(draft[key] || '');
+        panel.dataset.mode = 'new';
+        panel.dataset.html = '';
+        panel.innerHTML = `
+          <form class="sugg-form" data-sugg-form novalidate autocomplete="off">
+            <div class="sugg-intro">Et tips ingen har sagt ja til ennå. Det legges i listen over kalenderforslag, ikke i kalenderen, til noen velger det og trykker «Legg til valgte».</div>
+            ${suggestionFieldHtml('title', 'Navn', `<input name="title" type="text" maxlength="80" required enterkeyhint="next" value="${value('title')}" />`)}
+            <div class="sugg-when-row">
+              ${suggestionFieldHtml('date', 'Dato', `<input name="date" type="date" required min="${suggestionTodayKey()}" value="${value('date')}" />`)}
+              ${suggestionFieldHtml('from', 'Fra', `<input name="from" type="time" value="${value('from')}" />`, 'valgfritt')}
+              ${suggestionFieldHtml('to', 'Til', `<input name="to" type="time" value="${value('to')}" />`, 'valgfritt')}
+            </div>
+            ${suggestionFieldHtml('location', 'Sted', `<input name="location" type="text" maxlength="90" value="${value('location')}" />`, 'valgfritt')}
+            ${suggestionFieldHtml('why', 'Hvorfor', `<textarea name="why" maxlength="500" rows="3" required>${value('why')}</textarea>`)}
+            ${suggestionFieldHtml('url', 'Lenke', `<input name="url" type="url" inputmode="url" maxlength="1000" placeholder="https://…" value="${value('url')}" />`, 'valgfri, offentlig side')}
+            ${suggestionFieldHtml('imageUrl', 'Bilde', `<input name="imageUrl" type="url" inputmode="url" maxlength="1000" placeholder="https://…" value="${value('imageUrl')}" />`, 'valgfri lenke til et offentlig bilde')}
+            <div class="sugg-hint">Tidene er Oslo-tid. Uten «Fra» vises dagen uten klokkeslett. «Til» før «Fra» betyr neste dag.</div>
+            <div class="sugg-bar">
+              <div class="status-line sugg-status" role="status"></div>
+              <button class="tiny-btn" type="button" data-sugg-cancel>Avbryt</button>
+              <button class="btn sugg-approve" type="submit" data-sugg-save>Legg i forslagslisten</button>
+            </div>
+          </form>`;
+        setupAndroidDatePickers(panel);
+      }
+      const status = panel.querySelector('.sugg-status');
+      if (status) {
+        status.textContent = suggestionUi.status;
+        status.classList.toggle('is-error', suggestionUi.statusError);
+      }
+      panel.querySelectorAll('[data-sugg-form] input, [data-sugg-form] textarea, [data-sugg-form] button').forEach(control => {
+        control.disabled = suggestionUi.busy;
+      });
+    }
+
+    function readSuggestionForm() {
+      const form = document.querySelector('#suggestionsView [data-sugg-form]');
+      if (!form) return suggestionUi.draft || emptySuggestionDraft();
+      const draft = emptySuggestionDraft();
+      Object.keys(draft).forEach(key => {
+        const control = form.elements.namedItem(key);
+        if (control) draft[key] = String(control.value || '');
+      });
+      suggestionUi.draft = draft;
+      return draft;
+    }
+
+    function openSuggestionForm() {
+      if (suggestionUi.busy) return;
+      suggestionUi.mode = 'new';
+      suggestionUi.draft = suggestionUi.draft || emptySuggestionDraft();
+      suggestionUi.keepTab = true;
+      suggestionUi.tab = 'suggestions';
+      suggestionUi.status = '';
+      suggestionUi.statusError = false;
+      renderNotesViewTabs();
+      renderSuggestionsView();
+      const modal = els.notesViewOverlay?.querySelector('.config-modal');
+      if (modal) modal.scrollTop = 0;
+      // A phone keyboard only opens for a focus that follows a tap, which
+      // this is.
+      document.querySelector('#suggestionsView [data-sugg-form] input[name="title"]')?.focus({ preventScroll: true });
+    }
+
+    function closeSuggestionForm({ keepDraft = false } = {}) {
+      if (!keepDraft) suggestionUi.draft = null;
+      suggestionUi.mode = 'list';
+      renderSuggestionsView();
+    }
+
+    function nextDayKey(dateKey) {
+      const date = new Date(`${dateKey}T12:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + 1);
+      return date.toISOString().slice(0, 10);
+    }
+
+    // What is wrong with the form, in words, or '' when it can be sent.
+    function suggestionFormProblem(draft) {
+      if (!draft.title.trim()) return ['title', 'Skriv inn et navn.'];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return ['date', 'Velg en dato.'];
+      if (draft.date < suggestionTodayKey()) return ['date', 'Den datoen har vært.'];
+      if (draft.from && !/^\d{2}:\d{2}$/.test(draft.from)) return ['from', 'Skriv klokkeslettet som tt:mm.'];
+      if (draft.to && !/^\d{2}:\d{2}$/.test(draft.to)) return ['to', 'Skriv klokkeslettet som tt:mm.'];
+      if (draft.to && !draft.from) return ['from', '«Til» trenger et «Fra».'];
+      if (!draft.why.trim()) return ['why', 'Skriv hvorfor det er verdt å legge til.'];
+      if (draft.url.trim() && !safeSuggestionLink(draft.url.trim())) return ['url', 'Lenken må begynne med https:// eller http://.'];
+      if (draft.imageUrl.trim() && !safeSuggestionLink(draft.imageUrl.trim())) return ['imageUrl', 'Bildelenken må begynne med https:// eller http://.'];
+      return null;
+    }
+
+    function suggestionStatusWord(status) {
+      return { pending: 'venter i listen', approved: 'er lagt i kalenderen', dismissed: 'er avvist', expired: 'er utløpt' }[status] || 'finnes';
+    }
+
+    async function saveNewSuggestion() {
+      if (suggestionUi.busy) return;
+      const draft = readSuggestionForm();
+      const problem = suggestionFormProblem(draft);
+      if (problem) {
+        setSuggestionStatus(problem[1], true);
+        document.querySelector(`#suggestionsView [data-sugg-form] [name="${problem[0]}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+      if (needsSuggestionPin()) return;
+      const start = draft.from ? `${draft.date}T${draft.from}` : draft.date;
+      const end = draft.to ? `${draft.to <= draft.from ? nextDayKey(draft.date) : draft.date}T${draft.to}` : '';
+      const body = {
+        action: 'suggest',
+        title: draft.title.trim(),
+        start,
+        ...(end ? { end } : {}),
+        location: draft.location.trim(),
+        why: draft.why.trim(),
+        url: draft.url.trim(),
+        imageUrl: draft.imageUrl.trim()
+      };
+      suggestionUi.busy = true;
+      setSuggestionStatus('Lagrer forslaget…');
+      try {
+        // Safe to send again: the same name at the same time is one tip.
+        const data = await postSuggestions(body);
+        suggestionUi.busy = false;
+        const title = data.suggestion?.title || data.event?.title || body.title;
+        if (data.status === 'in-calendar') {
+          suggestionUi.status = `«${title}» står allerede i kalenderen, så det ble ikke lagt inn som forslag.`;
+        } else if (data.status === 'exists') {
+          suggestionUi.status = `«${title}» finnes allerede og ${suggestionStatusWord(data.suggestion?.status)}. Ingenting nytt ble lagt inn.`;
+        } else {
+          suggestionUi.status = `«${title}» ligger nå i listen. Ingenting er lagt i kalenderen ennå.`;
+        }
+        suggestionUi.statusError = false;
+        // The one who typed it in has seen it; the other screens get the dot.
+        if (data.suggestion?.id) markSuggestionsSeen([data.suggestion.id]);
+        suggestionUi.draft = null;
+        suggestionUi.mode = 'list';
+        if (Array.isArray(data.suggestions)) applySuggestionList(data.suggestions);
+        else renderSuggestionEntry();
+      } catch (error) {
+        suggestionUi.busy = false;
+        setSuggestionStatus(error.message ? `Ikke lagret: ${error.message}` : 'Kunne ikke lagre forslaget.', true);
       }
     }
 
@@ -24141,6 +24398,18 @@ Cancel = choose whether to delete the whole series.`);
       });
       panel.addEventListener('click', event => {
         if (event.target.closest('a')) return;
+        if (event.target.closest('[data-sugg-new]')) {
+          openSuggestionForm();
+          return;
+        }
+        if (event.target.closest('[data-sugg-cancel]')) {
+          if (!suggestionUi.busy) {
+            suggestionUi.status = '';
+            suggestionUi.statusError = false;
+            closeSuggestionForm();
+          }
+          return;
+        }
         const toggle = event.target.closest('[data-sugg-toggle]')?.dataset.suggToggle;
         if (toggle) {
           if (suggestionUi.selected.has(toggle)) suggestionUi.selected.delete(toggle);
@@ -24162,6 +24431,20 @@ Cancel = choose whether to delete the whole series.`);
         const dismiss = event.target.closest('[data-sugg-dismiss]')?.dataset.suggDismiss;
         if (dismiss) dismissSuggestion(dismiss);
       });
+      panel.addEventListener('submit', event => {
+        if (!event.target.matches?.('[data-sugg-form]')) return;
+        event.preventDefault();
+        saveNewSuggestion();
+      });
+      // What is typed is kept, so closing the sheet by mistake loses nothing.
+      // A complaint about the form goes once somebody starts fixing it.
+      const keepDraft = event => {
+        if (!event.target.closest?.('[data-sugg-form]') || suggestionUi.mode !== 'new') return;
+        readSuggestionForm();
+        if (suggestionUi.statusError && !suggestionUi.busy) setSuggestionStatus('');
+      };
+      panel.addEventListener('input', keepDraft);
+      panel.addEventListener('change', keepDraft);
       // A picture whose link is gone takes its frame with it.
       panel.addEventListener('error', event => {
         if (event.target?.matches?.('[data-sugg-img]')) event.target.closest('.sugg-thumb')?.remove();
@@ -24230,6 +24513,10 @@ Cancel = choose whether to delete the whole series.`);
     function openNotesView(tab = '') {
       if (!els.notesViewOverlay) return;
       suggestionUi.tab = tab || defaultNotesViewTab();
+      suggestionUi.keepTab = tab === 'suggestions';
+      // A tip half typed in is kept: "Nytt forslag" brings it back.
+      if (suggestionUi.mode === 'new') readSuggestionForm();
+      suggestionUi.mode = 'list';
       suggestionUi.status = '';
       suggestionUi.statusError = false;
       renderNotesView();

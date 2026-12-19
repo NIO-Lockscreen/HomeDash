@@ -18,7 +18,7 @@
 import { head, put } from '@vercel/blob';
 import crypto from 'node:crypto';
 import { readJsonFresh } from './_tv-state.js';
-import { normalizeQueue, emptyQueue, pruneQueue } from './_suggestions.js';
+import { normalizeQueue, emptyQueue, pruneQueue, suggestionFromInput, addSuggestion, findSameEvent } from './_suggestions.js';
 
 export const SUGGESTIONS_PATH = 'home-organizer/suggestions.sealed.json';
 export const SUGGESTIONS_MARKER_PATH = 'home-organizer/suggestions-version.json';
@@ -199,6 +199,32 @@ export async function mutateQueue(apply) {
 }
 
 // For the tests.
+// Puts one tip in the queue. Both ways in come here, so they follow the same
+// rules: the AI link's `suggest` (write key) and "Nytt forslag" on the
+// screens (/api/suggestions, admin PIN). `readEvents` reads the calendar,
+// once the tip has passed its checks: a tip already in it is not suggested.
+// Returns
+//   { status: 'suggested' | 'exists', item, queue, notes }
+//   { status: 'in-calendar', event, notes }
+// Throws a 400 for a tip that is not right, a 409 when the queue is full.
+export async function enqueueSuggestion(input, { readEvents, now = new Date() } = {}) {
+  const { suggestion, notes } = suggestionFromInput(input, now);
+  const same = findSameEvent(await readEvents(), suggestion);
+  if (same) return { status: 'in-calendar', event: same, notes };
+  const outcome = await mutateQueue(queue => {
+    const result = addSuggestion(queue, suggestion, now);
+    return result.status === 'added'
+      ? { queue: result.queue, verify: saved => Boolean(saved.items[suggestion.id]), result }
+      : { unchanged: true, result };
+  });
+  return {
+    status: outcome.result.status === 'added' ? 'suggested' : 'exists',
+    item: outcome.result.item,
+    queue: outcome.queue,
+    notes
+  };
+}
+
 export function _resetSuggestionStoreCache() {
   cache = null;
   cacheAt = 0;
