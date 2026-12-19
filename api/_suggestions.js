@@ -126,8 +126,10 @@ export function expiryFor({ start, end, expires }, timeZone = organizerTimeZone(
   return endOfLocalDay(new Date(start), timeZone).toISOString();
 }
 
-// A tip an AI sent, checked. Throws a 400 that says what is wrong. Returns
-// { suggestion, notes }; notes are things worth telling the AI.
+// A tip, checked: one an AI sent through /api/ai, or one somebody typed in
+// under "Nytt forslag" (/api/suggestions, with the admin PIN). Throws a 400
+// that says what is wrong. Returns { suggestion, notes }; notes are things
+// worth telling the sender.
 export function suggestionFromInput(input, now = new Date(), timeZone = organizerTimeZone()) {
   const source = input && typeof input === 'object' ? input : {};
   const notes = [];
@@ -316,6 +318,18 @@ export function planApproval(queue, ids, now = new Date()) {
     else plan.add.push(item);
   }
   return plan;
+}
+
+// The calendar event that already is this tip, if any: the same title (any
+// case, spaces folded) at the same moment, on the family calendar. Such a tip
+// is not suggested, since there is nothing left to say yes to.
+export function findSameEvent(events, suggestion) {
+  const title = oneLine(suggestion?.title).toLowerCase();
+  const start = Date.parse(suggestion?.start);
+  if (!title || !Number.isFinite(start)) return null;
+  return (Array.isArray(events) ? events : []).find(event => String(event?.scope || 'family') !== 'work'
+    && oneLine(event?.title).toLowerCase() === title
+    && Date.parse(event?.start) === start) || null;
 }
 
 // The calendar event an approved tip becomes. Family only, no reminder, no

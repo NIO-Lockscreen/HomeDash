@@ -42,8 +42,8 @@ import {
   describeTask,
   isDateKey
 } from '../_ai-calendar.js';
-import { suggestionFromInput, addSuggestion, aiView } from '../_suggestions.js';
-import { mutateQueue, readQueue } from '../_suggestion-store.js';
+import { aiView } from '../_suggestions.js';
+import { enqueueSuggestion, readQueue } from '../_suggestion-store.js';
 
 const MIN_KEY_LENGTH = 16;
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
@@ -494,23 +494,14 @@ function describeSuggestion(item) {
 // is in the calendar already is not suggested.
 async function suggestEvent(input) {
   const now = new Date();
-  const { suggestion, notes } = suggestionFromInput(input, now);
-  const document = await readDocument();
-  const same = document.events.find(event => String(event?.scope || 'family') !== 'work'
-    && String(event?.title || '').replace(/\s+/g, ' ').trim().toLowerCase() === suggestion.title.toLowerCase()
-    && Date.parse(event?.start) === Date.parse(suggestion.start));
-  if (same) {
+  const outcome = await enqueueSuggestion(input, { now, readEvents: async () => (await readDocument()).events });
+  if (outcome.status === 'in-calendar') {
+    const same = outcome.event;
     return { status: 'in-calendar', event: same, text: `Already in the calendar, so not suggested: ${describeTask(same)} (id: ${same.id}).` };
   }
-  const outcome = await mutateQueue(queue => {
-    const result = addSuggestion(queue, suggestion, now);
-    return result.status === 'added'
-      ? { queue: result.queue, verify: saved => Boolean(saved.items[suggestion.id]), result }
-      : { unchanged: true, result };
-  });
-  const item = outcome.result.item;
+  const { item, notes } = outcome;
   const view = aiView(item, now);
-  if (outcome.result.status === 'exists') {
+  if (outcome.status === 'exists') {
     return { status: 'exists', suggestion: view, text: `Already suggested (${view.status}), nothing added: ${describeSuggestion(item)} (id: ${item.id}).` };
   }
   return {

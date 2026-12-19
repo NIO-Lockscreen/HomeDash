@@ -1,13 +1,16 @@
 // Calendar suggestions for the wall and the phone: /api/suggestions
 //
 //   GET  /api/suggestions                          the tips waiting, soonest first
+//   POST /api/suggestions {action: "suggest", title, start, why, ...}
+//                                                  put a new tip in the queue ("Nytt forslag")
 //   POST /api/suggestions {action: "approve", ids} add the picked tips to the calendar
 //   POST /api/suggestions {action: "dismiss", ids} turn tips down
 //
-// Every request needs the admin PIN (X-Admin-Pin), like every save. Tips are
-// put in the queue by an AI through /api/ai (action=suggest); see
-// _suggestions.js for what they are and _suggestion-store.js for where they
-// are kept.
+// Every request needs the admin PIN (X-Admin-Pin), like every save. A tip comes
+// into the queue either from an AI through /api/ai (action=suggest, with the
+// write key) or from anyone with the PIN through "suggest" here: the same
+// checks, the same queue (enqueueSuggestion). See _suggestions.js for what a
+// tip is and _suggestion-store.js for where they are kept.
 //
 // Approving is two writes in two documents: the events go into events.json
 // (through /api/events itself, in this process, with every guard a save from
@@ -28,9 +31,10 @@ import {
   markDismissed,
   dismissalSurvived,
   visibleSuggestions,
-  clientView
+  clientView,
+  aiView
 } from '../_suggestions.js';
-import { readQueue, loadQueueForList, mutateQueue, suggestionsMarkerUrl } from '../_suggestion-store.js';
+import { readQueue, loadQueueForList, mutateQueue, suggestionsMarkerUrl, enqueueSuggestion } from '../_suggestion-store.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -76,11 +80,11 @@ function verifyAdmin(req) {
 }
 
 // Runs /api/events in this process, as the phone would call it with the PIN.
-async function callEvents(method, body) {
-  const text = JSON.stringify(body);
-  const req = Readable.from([text]);
+async function callEvents(method, { search = '', body } = {}) {
+  const text = body === undefined ? '' : JSON.stringify(body);
+  const req = Readable.from(text ? [text] : []);
   req.method = method;
-  req.url = '/api/events';
+  req.url = `/api/events${search}`;
   req.headers = { host: 'localhost', 'content-type': 'application/json', 'x-admin-pin': process.env.ADMIN_PIN || '' };
   let raw = '';
   const res = {
@@ -123,7 +127,7 @@ async function approve(ids) {
   const linked = {};
   let created = new Set();
   if (prepared.length) {
-    const { status, payload } = await callEvents('PATCH', { addEvents: prepared.map(entry => entry.event) });
+    const { status, payload } = await callEvents('PATCH', { body: { addEvents: prepared.map(entry => entry.event) } });
     if (status >= 300) throw httpError(status >= 500 ? 503 : status, payload.error || 'Could not add the suggestions to the calendar.');
     created = new Set(Array.isArray(payload.created) ? payload.created : []);
     for (const entry of prepared) linked[entry.item.id] = String(payload.linked?.[entry.event.id] || entry.event.id);
@@ -163,6 +167,35 @@ async function approve(ids) {
   };
 }
 
+// Both calendars, as the AI link reads them: a tip that is already an event
+// on the family calendar is not suggested.
+async function readEvents() {
+  const { status, payload } = await callEvents('GET', { search: '?scope=all' });
+  if (status !== 200) throw httpError(502, payload.error || 'Could not read the calendar.');
+  return Array.isArray(payload.events) ? payload.events : [];
+}
+
+// "Nytt forslag": a tip typed in on a screen, or sent by anyone with the PIN.
+// It only goes into the queue, like a tip from the AI link; nothing is in the
+// calendar until it is approved.
+async function suggest(input) {
+  const now = new Date();
+  const outcome = await enqueueSuggestion(input, { now, readEvents });
+  if (outcome.status === 'in-calendar') {
+    const event = outcome.event;
+    return { status: 'in-calendar', event: { id: event.id, title: event.title, start: event.start } };
+  }
+  const view = aiView(outcome.item, now);
+  return {
+    status: outcome.status,
+    // status: pending, approved, dismissed or expired (for one that exists);
+    // eventId once it is in the calendar.
+    suggestion: { ...clientView(outcome.item), status: view.status, eventId: view.eventId },
+    notes: outcome.notes,
+    ...listPayload(outcome.queue, now)
+  };
+}
+
 async function dismiss(ids) {
   let results = {};
   const outcome = await mutateQueue(latest => {
@@ -198,20 +231,24 @@ export default async function handler(req, res) {
       }
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw httpError(400, 'Send one JSON object.');
       const action = String(body.action || '').trim().toLowerCase();
-      const ids = cleanIds(body.ids);
+      if (action === 'suggest') {
+        const outcome = await suggest(body);
+        send(res, outcome.status === 'suggested' ? 201 : 200, { ok: true, ...outcome });
+        return;
+      }
       if (action === 'approve') {
-        send(res, 200, { ok: true, ...(await approve(ids)) });
+        send(res, 200, { ok: true, ...(await approve(cleanIds(body.ids))) });
         return;
       }
       if (action === 'dismiss') {
-        send(res, 200, { ok: true, ...(await dismiss(ids)) });
+        send(res, 200, { ok: true, ...(await dismiss(cleanIds(body.ids))) });
         return;
       }
-      throw httpError(400, 'Unknown action. Use approve or dismiss.');
+      throw httpError(400, 'Unknown action. Use suggest, approve or dismiss.');
     }
 
     res.setHeader('Allow', 'GET, POST');
-    throw httpError(405, 'Use GET to list, POST to approve or dismiss.');
+    throw httpError(405, 'Use GET to list, POST to suggest, approve or dismiss.');
   } catch (error) {
     const status = Number(error?.statusCode) || 500;
     if (status >= 500) console.error('Suggestions:', error);
