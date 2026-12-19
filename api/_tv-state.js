@@ -91,14 +91,16 @@ function normalizeEtag(value) {
 export async function readJsonFresh(pathname, { attempts = MAX_FRESH_READS } = {}) {
   let text = null;
   let fresh = false;
+  let etag = '';
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let meta;
     try {
       meta = await head(pathname);
     } catch (error) {
-      if (isBlobNotFoundError(error)) return { value: null, fresh: true };
+      if (isBlobNotFoundError(error)) return { value: null, fresh: true, etag: '' };
       throw error;
     }
+    etag = String(meta.etag || '');
     const response = await fetchWithTimeout(`${meta.url}?v=${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, { cache: 'no-store' });
     if (response.ok) {
       text = await response.text();
@@ -112,9 +114,11 @@ export async function readJsonFresh(pathname, { attempts = MAX_FRESH_READS } = {
     }
     if (attempt < attempts) await sleep(700 * attempt);
   }
-  if (text === null) return { value: null, fresh: false };
+  if (text === null) return { value: null, fresh: false, etag: '' };
   try {
-    return { value: JSON.parse(text), fresh };
+    // `etag` is the stored copy's, as head() gave it: what a conditional
+    // write (put's ifMatch) has to name. Only meaningful when `fresh`.
+    return { value: JSON.parse(text), fresh, etag: fresh ? etag : '' };
   } catch {
     throw new Error(`${pathname} from Blob could not be read as JSON.`);
   }

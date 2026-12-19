@@ -382,7 +382,7 @@ export function helpLines({ base, key, canWrite }) {
     '',
     '- Adding (above) is for plans somebody has confirmed. A tip nobody has said yes to yet (NIO Day, a big game night) is suggested instead: it waits in the private Kalenderforslag list on the wall, and only becomes a family event when somebody picks it there and presses "Legg til valgte". No invitation or email is sent.',
     `- POST {"action": "suggest", "title": "...", "start": "...", "end": "...", "location": "...", "why": "why it is worth adding", "url": "https://... (public page)", "imageUrl": "https://... (public picture)", "expires": "..."} or open ${at({ action: 'suggest', title: 'NIO Day', start: '2027-01-09T19:00', why: 'The yearly NIO launch event', url: 'https://example.com/event' })}`,
-    '- `title`, `start` and `why` are needed. The same title at the same time again changes nothing, and a tip already in the calendar is not suggested.',
+    '- `title`, `start` and `why` are needed. The same event again changes nothing, whatever became of it (a dismissed tip stays dismissed): the same name, ignoring case, punctuation and the year, starting at most two hours apart, or on the same day when either has no time. A different day, or more than two hours apart, is a new tip. A tip already in the calendar is not suggested.',
     `- What became of them (pending, approved with the event id, dismissed, expired): ${at({ action: 'suggestions' })}`,
     '',
     '- MCP: this URL is also an MCP server (Streamable HTTP) with the tools get_calendar, get_sofia_days, add_event, set_event_picture, delete_event, suggest_event and list_suggestions.'

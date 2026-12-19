@@ -18,20 +18,28 @@
 import { head, put } from '@vercel/blob';
 import crypto from 'node:crypto';
 import { readJsonFresh } from './_tv-state.js';
+import { isBlobNotFoundError } from './_image-rules.js';
 import { normalizeQueue, emptyQueue, pruneQueue, suggestionFromInput, addSuggestion, findSameEvent } from './_suggestions.js';
 
 export const SUGGESTIONS_PATH = 'home-organizer/suggestions.sealed.json';
 export const SUGGESTIONS_MARKER_PATH = 'home-organizer/suggestions-version.json';
 const MARKER_CACHE_MAX_AGE_S = 30 * 24 * 60 * 60;
-const LIST_CACHE_MS = 30 * 1000;
 const MAX_WRITE_ATTEMPTS = 3;
 const WRITE_BUDGET_MS = 9000;
 const SEAL_VERSION = 'v1';
 
+// The last copy of the queue this instance read or wrote, with the store's
+// ETag for it. It is only handed out again while head() still names that
+// ETag, so a change made by another instance is never hidden behind it.
 let cache = null;
-let cacheAt = 0;
+let cacheEtag = '';
 let markerUrl = '';
 let chain = Promise.resolve();
+// Writes name the copy they were built on (put's ifMatch), so one built on a
+// copy somebody else has replaced since is refused instead of undoing their
+// change. Turned off for the rest of the process if the store turns out to
+// refuse a write that names the copy it really holds (see mutateQueue).
+let conditionalWrites = true;
 
 function httpError(status, message) {
   return Object.assign(new Error(message), { statusCode: status });
@@ -39,6 +47,20 @@ function httpError(status, message) {
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function normalizeEtag(value) {
+  return String(value || '').replace(/^W\//i, '').replace(/"/g, '').trim().toLowerCase();
+}
+
+function isPreconditionFailed(error) {
+  return String(error?.name || error?.constructor?.name || '') === 'BlobPreconditionFailedError'
+    || /precondition failed|etag mismatch/i.test(String(error?.message || ''));
+}
+
+function remember(queue, etag) {
+  cache = queue;
+  cacheEtag = normalizeEtag(etag);
 }
 
 function sealKey() {
@@ -97,36 +119,63 @@ export function suggestionsMarkerUrl() {
 
 // Reads the queue and says whether it is the copy the store holds (the CDN
 // can hand back the one from before the last overwrite for up to a minute).
-// { queue, fresh }. An empty queue when there is none yet.
+// { queue, fresh, etag, exists }. An empty queue when there is none yet.
 export async function readQueue({ attempts = 3 } = {}) {
-  const { value, fresh } = await readJsonFresh(SUGGESTIONS_PATH, { attempts });
-  if (value === null) return { queue: emptyQueue(), fresh };
-  return { queue: openQueue(value), fresh };
+  const { value, fresh, etag } = await readJsonFresh(SUGGESTIONS_PATH, { attempts });
+  if (value === null) return { queue: emptyQueue(), fresh, etag: '', exists: !fresh };
+  const queue = openQueue(value);
+  if (fresh) remember(queue, etag);
+  return { queue, fresh, etag, exists: true };
 }
 
-// For the lists: one try, and a copy this instance confirmed in the last half
-// minute is good enough.
+// For the lists. head() says which copy the store holds; when it is the one
+// this instance last read or wrote, that copy is the answer and nothing more
+// is read. Otherwise a full read (two tries when the screen asked for a fresh
+// one).
+//
+// This used to trust any copy this instance had confirmed in the last half
+// minute. Another instance's change in that half minute (a tip turned down on
+// the phone) was then missed, and the list came back with the tip in it,
+// marked fresh, so the screen had no reason to look again.
 export async function loadQueueForList({ force = false } = {}) {
-  if (!force && cache && Date.now() - cacheAt < LIST_CACHE_MS) return { queue: cache, fresh: true };
-  const read = await readQueue({ attempts: force ? 2 : 1 });
-  if (read.fresh) {
-    cache = read.queue;
-    cacheAt = Date.now();
+  if (cache) {
+    let meta = null;
+    try {
+      meta = await head(SUGGESTIONS_PATH);
+    } catch (error) {
+      if (!isBlobNotFoundError(error)) throw error;
+      return { queue: emptyQueue(), fresh: true };
+    }
+    rememberMarkerUrl(meta?.url);
+    if (cacheEtag && normalizeEtag(meta?.etag) === cacheEtag) return { queue: cache, fresh: true };
   }
-  return read;
+  const read = await readQueue({ attempts: force ? 2 : 1 });
+  return { queue: read.queue, fresh: read.fresh };
 }
 
-async function writeQueue(queue) {
+async function writeQueue(queue, { ifMatch = '' } = {}) {
   const next = { ...normalizeQueue(queue), updatedAt: new Date().toISOString() };
   const body = sealQueue(next);
   const stored = await put(SUGGESTIONS_PATH, body, {
     access: 'public',
     allowOverwrite: true,
     contentType: 'application/json; charset=utf-8',
-    cacheControlMaxAge: 0
+    cacheControlMaxAge: 0,
+    ...(ifMatch ? { ifMatch } : {})
   });
   rememberMarkerUrl(stored?.url);
-  return { queue: next, bytes: Buffer.byteLength(body, 'utf8'), md5: crypto.createHash('md5').update(body, 'utf8').digest('hex') };
+  const md5 = crypto.createHash('md5').update(body, 'utf8').digest('hex');
+  return { queue: next, bytes: Buffer.byteLength(body, 'utf8'), md5, etag: normalizeEtag(stored?.etag) || md5 };
+}
+
+// Still the copy `etag` names? (A refused conditional write is then not
+// somebody else's change but the store not taking the condition.)
+async function stillStored(etag) {
+  try {
+    return normalizeEtag((await head(SUGGESTIONS_PATH))?.etag) === normalizeEtag(etag);
+  } catch {
+    return false;
+  }
 }
 
 async function isStored(written) {
@@ -159,8 +208,14 @@ async function publishMarker() {
 }
 
 // A confirmed read-modify-write of the queue, like every save of the task
-// list: built on a copy the store confirms as current, checked against the
-// store after the put, and re-applied on top of another write that won.
+// list: built on a copy the store confirms as current, written only if that
+// copy is still the stored one (ifMatch), checked against the store after the
+// put, and re-applied on top of another write that won.
+//
+// Without the condition two instances could both build on the same copy, and
+// the second put undid the first: a tip turned down on the phone while the
+// AI's next tip was being stored came back as waiting. The check after the
+// put could not see that, as each instance only checks its own change.
 //
 // `apply(queue, attempt)` returns { queue, verify(savedQueue), result } or
 // { unchanged: true, result }. It may run more than once, so it must not have
@@ -175,15 +230,32 @@ export async function mutateQueue(apply) {
       }
       const next = await apply(current.queue, attempt);
       if (next.unchanged) return { queue: current.queue, result: next.result, written: false };
-      const written = await writeQueue(pruneQueue(next.queue, new Date()));
+      const ifMatch = conditionalWrites && current.exists ? current.etag : '';
+      let written;
+      try {
+        written = await writeQueue(pruneQueue(next.queue, new Date()), { ifMatch });
+      } catch (error) {
+        if (!ifMatch || !isPreconditionFailed(error)) throw error;
+        if (await stillStored(ifMatch)) {
+          // Refused although nobody wrote: the store does not take the
+          // condition as given. Carry on without it (the check after the put
+          // still catches most overlaps) rather than refuse every change.
+          conditionalWrites = false;
+          console.warn('The suggestion store refused a conditional write on an unchanged copy; writing without ifMatch from now on.');
+        } else {
+          console.warn(`The suggestion queue changed under this write; re-applying (attempt ${attempt}/${MAX_WRITE_ATTEMPTS}).`);
+        }
+        if (Date.now() >= deadline) break;
+        await sleep(150 * attempt);
+        continue;
+      }
       let confirmed = await isStored(written);
       if (!confirmed) {
         const back = await readQueue({ attempts: 2 });
         confirmed = back.fresh && typeof next.verify === 'function' && next.verify(back.queue);
       }
       if (confirmed) {
-        cache = written.queue;
-        cacheAt = Date.now();
+        remember(written.queue, written.etag);
         await publishMarker();
         return { queue: written.queue, result: next.result, written: true };
       }
@@ -198,14 +270,15 @@ export async function mutateQueue(apply) {
   return queued;
 }
 
-// For the tests.
 // Puts one tip in the queue. Both ways in come here, so they follow the same
-// rules: the AI link's `suggest` (write key) and "Nytt forslag" on the
-// screens (/api/suggestions, admin PIN). `readEvents` reads the calendar,
+// rules: the AI link's `suggest` (write key) and `suggest` with the admin
+// PIN (/api/suggestions). `readEvents` reads the calendar,
 // once the tip has passed its checks: a tip already in it is not suggested.
 // Returns
-//   { status: 'suggested' | 'exists', item, queue, notes }
+//   { status: 'suggested' | 'exists', item, queue, notes, match? }
 //   { status: 'in-calendar', event, notes }
+// `match` is 'same' (the same id) or 'near' (the same event sent again a little
+// differently; see findSameSuggestion) when the status is 'exists'.
 // Throws a 400 for a tip that is not right, a 409 when the queue is full.
 export async function enqueueSuggestion(input, { readEvents, now = new Date() } = {}) {
   const { suggestion, notes } = suggestionFromInput(input, now);
@@ -217,16 +290,20 @@ export async function enqueueSuggestion(input, { readEvents, now = new Date() } 
       ? { queue: result.queue, verify: saved => Boolean(saved.items[suggestion.id]), result }
       : { unchanged: true, result };
   });
+  const added = outcome.result.status === 'added';
   return {
-    status: outcome.result.status === 'added' ? 'suggested' : 'exists',
+    status: added ? 'suggested' : 'exists',
     item: outcome.result.item,
     queue: outcome.queue,
-    notes
+    notes,
+    ...(added ? {} : { match: outcome.result.match || 'same' })
   };
 }
 
+// For the tests.
 export function _resetSuggestionStoreCache() {
   cache = null;
-  cacheAt = 0;
+  cacheEtag = '';
   markerUrl = '';
+  conditionalWrites = true;
 }

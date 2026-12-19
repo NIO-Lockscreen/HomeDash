@@ -2,7 +2,7 @@
 //
 //   GET  /api/suggestions                          the tips waiting, soonest first
 //   POST /api/suggestions {action: "suggest", title, start, why, ...}
-//                                                  put a new tip in the queue ("Nytt forslag")
+//                                                  put a new tip in the queue (no form on the screens)
 //   POST /api/suggestions {action: "approve", ids} add the picked tips to the calendar
 //   POST /api/suggestions {action: "dismiss", ids} turn tips down
 //
@@ -175,8 +175,9 @@ async function readEvents() {
   return Array.isArray(payload.events) ? payload.events : [];
 }
 
-// "Nytt forslag": a tip typed in on a screen, or sent by anyone with the PIN.
-// It only goes into the queue, like a tip from the AI link; nothing is in the
+// A tip sent by anyone with the PIN (an agent that already adds events with
+// it). The screens have no form for this; they only review the list. It only
+// goes into the queue, like a tip from the AI link; nothing is in the
 // calendar until it is approved.
 async function suggest(input) {
   const now = new Date();
@@ -191,6 +192,8 @@ async function suggest(input) {
     // status: pending, approved, dismissed or expired (for one that exists);
     // eventId once it is in the calendar.
     suggestion: { ...clientView(outcome.item), status: view.status, eventId: view.eventId },
+    // 'same' or 'near' (the same event sent again a little differently).
+    ...(outcome.match ? { match: outcome.match } : {}),
     notes: outcome.notes,
     ...listPayload(outcome.queue, now)
   };
