@@ -289,7 +289,7 @@ test('MCP: initialize, list the tools, read and add', async () => {
   assert.equal(note.status, 202);
 
   const tools = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.deepEqual(tools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days', 'add_event', 'set_event_picture', 'delete_event']);
+  assert.deepEqual(tools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days', 'add_event', 'set_event_picture', 'delete_event', 'suggest_event', 'list_suggestions']);
   const readTools = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, READ_KEY);
   assert.deepEqual(readTools.json.result.tools.map(t => t.name), ['get_calendar', 'get_sofia_days']);
 

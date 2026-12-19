@@ -210,7 +210,9 @@ function collectOccurrences(events, rangeStart, rangeEnd, repeatCutoff) {
   const occurrences = [];
   for (const event of Array.isArray(events) ? events : []) {
     // Work tasks only ever show on a screen in work mode; the TV is not one.
-    if (!event?.id || String(event.scope || 'family') === 'work') continue;
+    // An approved calendar suggestion (`homeOnly`) is kept to HomeDash
+    // itself, out of the Google Photos album.
+    if (!event?.id || String(event.scope || 'family') === 'work' || event.homeOnly === true) continue;
     masters.set(String(event.id), event);
     for (const occurrence of expandEventOccurrences(event, rangeStart, rangeEnd)) {
       const start = new Date(occurrence.start);

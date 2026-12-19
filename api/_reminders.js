@@ -783,8 +783,10 @@ async function sendDigestToRecipients(type, dateKey, recipients, email, state) {
 // The weekly and end-of-day emails are the family's digests. Work tasks only
 // show on a screen in work mode, so they stay out of these too. (A work task's
 // own email reminder, which somebody switched on for it, is still sent.)
+// An approved calendar suggestion (`homeOnly`) is kept to HomeDash itself and
+// is in neither digest.
 function familyEvents(events) {
-  return (Array.isArray(events) ? events : []).filter(event => String(event?.scope || 'family') !== 'work');
+  return (Array.isArray(events) ? events : []).filter(event => String(event?.scope || 'family') !== 'work' && event?.homeOnly !== true);
 }
 
 export async function syncReminderDigests(events, options = {}) {
