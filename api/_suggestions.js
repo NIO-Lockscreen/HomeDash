@@ -126,8 +126,8 @@ export function expiryFor({ start, end, expires }, timeZone = organizerTimeZone(
   return endOfLocalDay(new Date(start), timeZone).toISOString();
 }
 
-// A tip, checked: one an AI sent through /api/ai, or one somebody typed in
-// under "Nytt forslag" (/api/suggestions, with the admin PIN). Throws a 400
+// A tip, checked: one an AI sent through /api/ai, or one sent to
+// /api/suggestions with the admin PIN (`suggest`). Throws a 400
 // that says what is wrong. Returns { suggestion, notes }; notes are things
 // worth telling the sender.
 export function suggestionFromInput(input, now = new Date(), timeZone = organizerTimeZone()) {
@@ -255,33 +255,140 @@ export function visibleSuggestions(queue, now = new Date()) {
 }
 
 // Forgets what is no longer worth keeping: decided tips after a while, expired
-// ones a while after their time, and - past the cap - the oldest decided ones.
+// ones a while after their time, and - past the cap - the ones whose time is
+// longest gone, then the oldest decisions.
+//
+// A decided tip is kept for 120 days after the decision AND until 30 days
+// after its own time, whichever is later. It used to go 120 days after the
+// decision even when its date was still ahead, so a tip turned down in
+// January for December could be suggested again, as new, in the autumn.
 export function pruneQueue(queue, now = new Date()) {
   const next = copyQueue(queue);
   const at = now.getTime();
+  const pastItsTime = item => at - Date.parse(item.expiresAt) > SUGGESTION_KEEP_EXPIRED_MS;
   for (const [id, item] of Object.entries(next.items)) {
     const decided = item.status !== 'pending';
-    if (decided && at - Date.parse(item.decidedAt || item.createdAt || 0) > SUGGESTION_KEEP_DECIDED_MS) delete next.items[id];
-    else if (!decided && at - Date.parse(item.expiresAt) > SUGGESTION_KEEP_EXPIRED_MS) delete next.items[id];
+    if (decided && at - Date.parse(item.decidedAt || item.createdAt || 0) > SUGGESTION_KEEP_DECIDED_MS && pastItsTime(item)) delete next.items[id];
+    else if (!decided && pastItsTime(item)) delete next.items[id];
   }
   const ids = Object.keys(next.items);
   if (ids.length > SUGGESTION_MAX_ITEMS) {
+    const order = id => {
+      const item = next.items[id];
+      return isExpired(item, now) ? `0${item.expiresAt}` : `1${item.decidedAt || item.createdAt}`;
+    };
     const removable = ids
       .filter(id => next.items[id].status !== 'pending' || isExpired(next.items[id], now))
-      .sort((a, b) => String(next.items[a].decidedAt || next.items[a].expiresAt).localeCompare(String(next.items[b].decidedAt || next.items[b].expiresAt)));
+      .sort((a, b) => order(a).localeCompare(order(b)));
     for (const id of removable.slice(0, ids.length - SUGGESTION_MAX_ITEMS)) delete next.items[id];
   }
   return next;
 }
 
-// Puts a checked tip in the queue. The same tip again (same title, same
-// start) changes nothing, whatever became of it: a tip that was turned down
-// does not come back because the AI thought of it twice.
-// Returns { queue, status: 'added' | 'exists', item }.
-export function addSuggestion(queue, suggestion, now = new Date()) {
+// --- The same event, sent again a little differently ----------------------
+//
+// The id only catches the same title (any case, any spacing) at the same
+// instant. An AI asked again a week later words and times things a little
+// differently: "NIO Day 2027", "NIO Day – Oslo", a zero-width space it picked
+// up somewhere, 19:00:30 instead of 19:00, 19:00 Oslo time written as 19:00
+// UTC, or no time at all. Each of those used to be a new tip, so one that had
+// been turned down came back looking the same. The id is left as it is (it
+// names the event an approval makes); this is a second, looser check, made
+// when a tip comes in, against every tip still remembered, whatever became of
+// it.
+//
+// Two tips are the same event when their names match and their times match:
+//
+//   names  - compared as words, ignoring case, accents, punctuation, dashes,
+//            quotes, emoji and invisible characters, and the event's own year
+//            ("NIO Day 2027" in 2027). The same words, or the same letters run
+//            together ("Esport-finale"/"Esportfinale"), or one name inside the
+//            other with at most two words more ("NIO Day"/"NIO Day Oslo",
+//            shorter one at least two words), or one letter off in a name of
+//            eight letters or more. Numbers must match exactly, so "Runde 3"
+//            is not "Runde 4" and "Day 2" is not "Day".
+//   times  - both with a time: starting at most two hours apart (this covers
+//            seconds, doors-versus-show, and Oslo time sent as UTC, which is
+//            one hour off in winter and two in summer). One or both without a
+//            time: the same day in Oslo.
+//
+// Anything else is a different tip: the same name on another day (a weekly
+// game night), or the same day more than two hours apart (an afternoon and an
+// evening showing).
+export const SAME_EVENT_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+function nameWords(title, year) {
+  const words = String(title ?? '')
+    .normalize('NFKD')
+    .replace(/\p{Cf}+/gu, '')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  const kept = words.filter(word => word !== String(year));
+  return kept.length ? kept : words;
+}
+
+function oneEditApart(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+export function sameEventName(a, b, year = '') {
+  const x = nameWords(a, year);
+  const y = nameWords(b, year);
+  if (!x.length || !y.length) return false;
+  const numbers = words => words.filter(word => /\p{N}/u.test(word)).sort().join(' ');
+  if (numbers(x) !== numbers(y)) return false;
+  if (x.join(' ') === y.join(' ')) return true;
+  const runX = x.join('');
+  const runY = y.join('');
+  if (runX === runY) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (short.length >= 2 && long.length - short.length <= 2 && short.every(word => long.includes(word))) return true;
+  return Math.min(runX.length, runY.length) >= 8 && oneEditApart(runX, runY);
+}
+
+export function sameEventTime(a, b, timeZone = organizerTimeZone()) {
+  const startA = Date.parse(a?.start);
+  const startB = Date.parse(b?.start);
+  if (!Number.isFinite(startA) || !Number.isFinite(startB)) return false;
+  if (a.dateOnly || b.dateOnly) return dateKeyIn(new Date(startA), timeZone) === dateKeyIn(new Date(startB), timeZone);
+  return Math.abs(startA - startB) <= SAME_EVENT_WINDOW_MS;
+}
+
+// The remembered tip that is this one sent again, if any: the exact id first,
+// else the closest in time among the near ones, a decided one before one that
+// is still waiting (so a tip turned down stays turned down).
+export function findSameSuggestion(queue, suggestion, timeZone = organizerTimeZone()) {
+  const items = normalizeQueue(queue).items;
+  if (items[suggestion?.id]) return { item: items[suggestion.id], match: 'same' };
+  const start = Date.parse(suggestion?.start);
+  if (!Number.isFinite(start)) return null;
+  const year = dateKeyIn(new Date(start), timeZone).slice(0, 4);
+  const near = Object.values(items)
+    .filter(item => sameEventTime(item, suggestion, timeZone) && sameEventName(item.title, suggestion.title, year))
+    .sort((a, b) => Number(a.status === 'pending') - Number(b.status === 'pending')
+      || Math.abs(Date.parse(a.start) - start) - Math.abs(Date.parse(b.start) - start)
+      || a.id.localeCompare(b.id));
+  return near.length ? { item: near[0], match: 'near' } : null;
+}
+
+// Puts a checked tip in the queue. The same tip again changes nothing,
+// whatever became of it: a tip that was turned down does not come back
+// because the AI thought of it twice, worded a little differently or at a
+// slightly different time (see findSameSuggestion).
+// Returns { queue, status: 'added' | 'exists', item, match? }.
+export function addSuggestion(queue, suggestion, now = new Date(), timeZone = organizerTimeZone()) {
   const next = pruneQueue(queue, now);
-  const existing = next.items[suggestion.id];
-  if (existing) return { queue: next, status: 'exists', item: existing };
+  const existing = findSameSuggestion(next, suggestion, timeZone);
+  if (existing) return { queue: next, status: 'exists', item: existing.item, match: existing.match };
   const pending = Object.values(next.items).filter(item => item.status === 'pending' && !isExpired(item, now)).length;
   if (pending >= SUGGESTION_MAX_PENDING) {
     throw bad(`There are already ${SUGGESTION_MAX_PENDING} suggestions waiting. Nothing was added; wait until some are handled.`, 409);

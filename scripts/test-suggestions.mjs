@@ -29,6 +29,14 @@ const md5 = data => crypto.createHash('md5').update(data).digest('hex');
 // Paths whose next puts fail, to stand in for the store refusing a write.
 const failingPuts = new Map();
 let putCount = 0;
+// Runs once just before the next put of a path lands: another server
+// instance writing between this one's read and its write.
+const beforePut = new Map();
+// The CDN handing back an older copy of a path for the next few reads.
+const cdnLag = new Map();
+// A store that refuses every conditional write, whatever it names.
+let refuseIfMatch = false;
+const ifMatchSeen = [];
 
 mock.module('@vercel/blob', {
   namedExports: {
@@ -49,8 +57,22 @@ mock.module('@vercel/blob', {
         failingPuts.set(pathname, failures - 1);
         throw new Error('Simulated Blob outage');
       }
+      const hook = beforePut.get(pathname);
+      if (hook) {
+        beforePut.delete(pathname);
+        await hook();
+      }
+      if (options.ifMatch) {
+        ifMatchSeen.push(options.ifMatch);
+        const current = blobs.get(pathname);
+        if (refuseIfMatch || !current || `"${md5(current.data)}"` !== options.ifMatch) {
+          const error = new Error('Vercel Blob: Precondition failed: ETag mismatch.');
+          error.name = 'BlobPreconditionFailedError';
+          throw error;
+        }
+      }
       blobs.set(pathname, { data: Buffer.from(body), type: options.contentType, at: new Date(), options });
-      return { url: `${HOST}/${pathname}`, pathname };
+      return { url: `${HOST}/${pathname}`, pathname, etag: `"${md5(Buffer.from(body))}"` };
     },
     del: async () => {},
     list: async () => ({ blobs: [] })
@@ -75,7 +97,13 @@ const emails = [];
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(String(input));
   if (url.origin === HOST) {
-    const blob = blobs.get(decodeURIComponent(url.pathname.slice(1)));
+    const key = decodeURIComponent(url.pathname.slice(1));
+    const lag = cdnLag.get(key);
+    if (lag && lag.reads > 0) {
+      lag.reads -= 1;
+      return new Response(lag.data, { headers: { etag: `"${md5(lag.data)}"` } });
+    }
+    const blob = blobs.get(key);
     if (!blob) return new Response('Not found', { status: 404 });
     return new Response(blob.data, { headers: { etag: `"${md5(blob.data)}"` } });
   }
@@ -98,9 +126,12 @@ const {
   eventIdFor,
   visibleSuggestions,
   addSuggestion,
+  markDismissed,
   emptyQueue,
   pruneQueue,
   cleanPublicUrl,
+  sameEventName,
+  sameEventTime,
   SUGGESTION_KEEP_DECIDED_MS
 } = await import('../api/_suggestions.js');
 const { buildTvPlan } = await import('../api/_tv-render.js');
@@ -470,9 +501,9 @@ test('MCP: suggest_event and list_suggestions with the write key', async () => {
   assert.match(missing.json.result.content[0].text, /why/);
 });
 
-// ------------------------------------------- "Nytt forslag" with the admin PIN
+// ------------------------------------- `suggest` with the admin PIN (API only)
 
-test('"Nytt forslag": the admin PIN alone can put a tip in the queue, with picture and link, and nothing in the calendar', async () => {
+test("The admin PIN's suggest action (API only; no form on the screens): the PIN alone can put a tip in the queue, with picture and link, and nothing in the calendar", async () => {
   const eventsBefore = storedEvents().length;
   const input = {
     action: 'suggest',
@@ -516,7 +547,7 @@ test('"Nytt forslag": the admin PIN alone can put a tip in the queue, with pictu
   assert.equal(storedQueue().items[view.id].why, input.why);
 
   // Approved through the same endpoint: it becomes the family event, and a
-  // second "Nytt forslag" for it says so with the event's id.
+  // second `suggest` for it says so with the event's id.
   const approved = await admin('POST', { action: 'approve', ids: [view.id] });
   assert.equal(approved.status, 200, approved.text);
   assert.equal(approved.json.results[0].status, 'added');
@@ -540,7 +571,7 @@ test("an approved tip that names Sofia, in work hours, goes on both calendars", 
   assert.equal(event.homeOnly, true);
 });
 
-test('"Nytt forslag" with a date only, and a tip that is already a plan in the calendar', async () => {
+test("The PIN's suggest action with a date only, and a tip that is already a plan in the calendar", async () => {
   const dateOnly = await admin('POST', { action: 'suggest', title: 'Testslipp uten tid', start: dayFromNow(45), why: 'Bare datoen er kjent.' });
   assert.equal(dateOnly.status, 201, dateOnly.text);
   assert.equal(dateOnly.json.suggestion.dateOnly, true);
@@ -554,7 +585,7 @@ test('"Nytt forslag" with a date only, and a tip that is already a plan in the c
   assert.equal(Object.keys(storedQueue().items).length, before);
 });
 
-test('"Nytt forslag" is refused without the PIN, with a wrong PIN and with an AI key, and changes nothing', async () => {
+test("The PIN's suggest action is refused without the PIN, with a wrong PIN and with an AI key, and changes nothing", async () => {
   const before = blobs.get(SUGGESTIONS_PATH).data.toString('utf8');
   const putsBefore = putCount;
   const input = { action: 'suggest', title: 'Skal ikke lagres', start: `${dayFromNow(50)}T19:00`, why: 'Tilgangstest.' };
@@ -575,7 +606,7 @@ test('"Nytt forslag" is refused without the PIN, with a wrong PIN and with an AI
   assert.ok(!Object.values(storedQueue().items).some(item => item.title === 'Skal ikke lagres'));
 });
 
-test('"Nytt forslag" checks the tip like the AI link does', async () => {
+test("The PIN's suggest action checks the tip like the AI link does", async () => {
   const base = { action: 'suggest', title: 'Sjekk', start: `${dayFromNow(55)}T19:00`, why: 'x' };
   const cases = [
     [{ ...base, title: '' }, /title/],
@@ -592,4 +623,205 @@ test('"Nytt forslag" checks the tip like the AI link does', async () => {
     assert.match(reply.json.error, message);
   }
   assert.ok(!Object.values(storedQueue().items).some(item => item.title === 'Sjekk'));
+});
+
+// ------------------------------------------- a dismissed tip stays dismissed
+//
+// The same event sent again a little differently used to get a new id, so a
+// tip that had been turned down came back looking the same. These pin down
+// the looser "same event" check (findSameSuggestion), that it does not fold
+// distinct occurrences together, and the ways a refresh could bring a
+// dismissed tip back.
+
+test('same event: names match through case, punctuation, the year, accents and invisible characters; numbers do not', () => {
+  const same = [
+    ['NIO Day', 'NIO Day 2031'],
+    ['NIO Day', 'nio day!'],
+    ['NIO Day', 'NIO\u200b Day'],
+    ['NIO Day – Oslo', 'NIO Day - Oslo'],
+    ['Kåres bursdag'.normalize('NFC'), 'Kåres bursdag'.normalize('NFD')],
+    ['Esport-finale', 'Esportfinale'],
+    ['NIO Day', 'NIO Day Oslo'],
+    ['Game night', 'Game nights'],
+    ['🎮 Spillkveld', 'Spillkveld']
+  ];
+  for (const [a, b] of same) assert.equal(sameEventName(a, b, '2031'), true, `${a} / ${b}`);
+  const different = [
+    ['Runde 3', 'Runde 4'],
+    ['NIO Day', 'NIO Day 2'],
+    ['Konsert', 'Konsert Band X'],
+    ['Game night', 'Movie night'],
+    ['NIO Day', 'NIO Power Day Party Oslo'],
+    ['Esport 2030', 'Esport 2031 finale']
+  ];
+  for (const [a, b] of different) assert.equal(sameEventName(a, b, '2031'), false, `${a} / ${b}`);
+});
+
+test('same event: times match within two hours, or on the same Oslo day when one has no time', () => {
+  const at = (start, dateOnly = false) => ({ start: new Date(start).toISOString(), dateOnly });
+  assert.equal(sameEventTime(at('2031-01-09T18:00:00Z'), at('2031-01-09T20:00:00Z')), true);
+  assert.equal(sameEventTime(at('2031-01-09T18:00:00Z'), at('2031-01-09T20:01:00Z')), false);
+  // 19:00 Oslo in June sent as 19:00 UTC: two hours off.
+  assert.equal(sameEventTime(at('2031-06-10T17:00:00Z'), at('2031-06-10T19:00:00Z')), true);
+  // Across midnight, within the window.
+  assert.equal(sameEventTime(at('2031-01-09T22:30:00Z'), at('2031-01-09T23:30:00Z')), true);
+  // No time: 09:00 Oslo that day, matched by day.
+  assert.equal(sameEventTime(at('2031-01-09T08:00:00Z', true), at('2031-01-09T21:30:00Z')), true);
+  assert.equal(sameEventTime(at('2031-01-09T08:00:00Z', true), at('2031-01-10T08:00:00Z')), false);
+  // A week later is another occurrence.
+  assert.equal(sameEventTime(at('2031-01-09T18:00:00Z'), at('2031-01-16T18:00:00Z')), false);
+});
+
+test('a dismissed tip stays dismissed when the AI sends it again worded or timed a little differently', async () => {
+  const day = dayFromNow(80);
+  const year = day.slice(0, 4);
+  const base = { action: 'suggest', title: 'Drift Day', start: `${day}T19:00`, end: `${day}T22:00`, why: 'Årlig.' };
+  const first = await ai('POST', { key: WRITE_KEY }, { body: base });
+  assert.equal(first.status, 201, first.text);
+  const id = first.json.suggestion.id;
+  assert.equal((await admin('POST', { action: 'dismiss', ids: [id] })).status, 200);
+  const offset = new Date(`${day}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'Europe/Oslo', timeZoneName: 'longOffset' }).match(/GMT([+-]\d{2}:\d{2})/)[1];
+  const variants = [
+    ['the same again', {}],
+    ['the year in the name', { title: `Drift Day ${year}` }],
+    ['an exclamation mark', { title: 'Drift Day!' }],
+    ['a zero-width space', { title: 'Drift\u200b Day' }],
+    ['an en dash and the town', { title: 'Drift Day – Oslo' }],
+    ['seconds in the time', { start: `${day}T19:00:30${offset}` }],
+    ['Oslo time sent as UTC', { start: `${day}T19:00:00Z` }],
+    ['half an hour later', { start: `${day}T19:30` }],
+    ['no time at all', { start: day, end: '' }]
+  ];
+  for (const [name, change] of variants) {
+    const res = await ai('POST', { key: WRITE_KEY }, { body: { ...base, ...change } });
+    assert.equal(res.status, 200, `${name}: ${res.text}`);
+    assert.equal(res.json.status, 'exists', name);
+    assert.equal(res.json.suggestion.id, id, name);
+    assert.equal(res.json.suggestion.status, 'dismissed', name);
+    assert.equal(res.json.match, name === 'the same again' ? 'same' : 'near', name);
+  }
+  // The admin PIN's suggest action (the API; the screens have no form for it)
+  // follows the same rule.
+  const byPin = await admin('POST', { ...base, title: 'DRIFT DAY.' });
+  assert.equal(byPin.status, 200, byPin.text);
+  assert.equal(byPin.json.match, 'near');
+  assert.equal(byPin.json.suggestion.status, 'dismissed');
+  const list = await admin('GET', undefined, PIN, '?fresh=1');
+  assert.equal(list.json.suggestions.some(item => /drift/i.test(item.title)), false);
+  assert.equal(Object.values(storedQueue().items).filter(item => /drift/i.test(item.title)).length, 1);
+});
+
+test('distinct occurrences are not folded together: another day, hours apart, another number', async () => {
+  const day = dayFromNow(80);
+  const week = dayFromNow(87);
+  const send = body => ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', why: 'x', ...body } });
+  const nextWeek = await send({ title: 'Drift Day', start: `${week}T19:00` });
+  assert.equal(nextWeek.status, 201, nextWeek.text);
+  assert.equal(nextWeek.json.suggestion.status, 'pending');
+  const evening = await send({ title: 'Drift Day', start: `${day}T22:30` });
+  assert.equal(evening.status, 201, 'three and a half hours after the dismissed one is another showing');
+  const round3 = await send({ title: 'Drift runde 3', start: `${day}T12:00` });
+  const round4 = await send({ title: 'Drift runde 4', start: `${day}T12:00` });
+  assert.equal(round3.status, 201);
+  assert.equal(round4.status, 201);
+  assert.notEqual(round3.json.suggestion.id, round4.json.suggestion.id);
+  // Next week's, sent again with drift, is next week's - not the dismissed one.
+  const again = await send({ title: 'Drift Day!', start: `${week}T19:15` });
+  assert.equal(again.json.status, 'exists');
+  assert.equal(again.json.suggestion.id, nextWeek.json.suggestion.id);
+  assert.equal(again.json.suggestion.status, 'pending');
+  const ids = [nextWeek, evening, round3, round4].map(res => res.json.suggestion.id);
+  const visible = (await admin('GET', undefined, PIN, '?fresh=1')).json.suggestions.map(item => item.id);
+  for (const id of ids) assert.ok(visible.includes(id), id);
+  await admin('POST', { action: 'dismiss', ids });
+});
+
+test('dismiss + refresh: a list cached by another server instance does not bring the tip back', async () => {
+  const day = dayFromNow(90);
+  const id = (await ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', title: 'Cache-test', start: `${day}T18:00`, why: 'x' } })).json.suggestion.id;
+  // This instance lists, and keeps that copy.
+  assert.ok((await admin('GET')).json.suggestions.some(item => item.id === id));
+  // Another instance turns it down: written straight to the store.
+  const dismissed = markDismissed(storedQueue(), [id], new Date()).queue;
+  blobs.set(SUGGESTIONS_PATH, { data: Buffer.from(sealQueue(dismissed)), at: new Date() });
+  // A screen reloads and asks this instance, without ?fresh=1.
+  const boot = await admin('GET');
+  assert.equal(boot.status, 200);
+  assert.equal(boot.json.fresh, true);
+  assert.equal(boot.json.suggestions.some(item => item.id === id), false, 'the dismissed tip is not listed again');
+});
+
+test('dismiss + refresh while the CDN lags: the instance that wrote serves its confirmed copy; another says it is not fresh', async () => {
+  const day = dayFromNow(91);
+  const id = (await ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', title: 'CDN-test', start: `${day}T18:00`, why: 'x' } })).json.suggestion.id;
+  const before = blobs.get(SUGGESTIONS_PATH).data;
+  assert.equal((await admin('POST', { action: 'dismiss', ids: [id] })).status, 200);
+  cdnLag.set(SUGGESTIONS_PATH, { data: before, reads: 10 });
+  try {
+    const same = await admin('GET', undefined, PIN, '?fresh=1');
+    assert.equal(same.json.fresh, true);
+    assert.equal(same.json.suggestions.some(item => item.id === id), false);
+    // Another instance has nothing confirmed and only the lagging copy to go
+    // on: it says so (fresh: false), and the screens do not let such a list
+    // bring back a tip they turned down (see "Calendar suggestions").
+    _resetSuggestionStoreCache();
+    const other = await admin('GET', undefined, PIN, '?fresh=1');
+    assert.equal(other.json.fresh, false);
+  } finally {
+    cdnLag.clear();
+  }
+  const settled = await admin('GET', undefined, PIN, '?fresh=1');
+  assert.equal(settled.json.fresh, true);
+  assert.equal(settled.json.suggestions.some(item => item.id === id), false);
+});
+
+test('a tip stored by another instance at the same moment does not undo a dismissal', async () => {
+  const day = dayFromNow(92);
+  const id = (await ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', title: 'Kappløp', start: `${day}T18:00`, why: 'x' } })).json.suggestion.id;
+  const seen = ifMatchSeen.length;
+  // The AI's next tip has read the queue (Kappløp still waiting) when the
+  // phone's dismissal lands.
+  beforePut.set(SUGGESTIONS_PATH, async () => {
+    const dismissed = markDismissed(storedQueue(), [id], new Date()).queue;
+    blobs.set(SUGGESTIONS_PATH, { data: Buffer.from(sealQueue(dismissed)), at: new Date() });
+  });
+  const other = await ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', title: 'Kappløp 2', start: `${dayFromNow(93)}T18:00`, why: 'x' } });
+  assert.equal(other.status, 201, other.text);
+  assert.ok(ifMatchSeen.length > seen, 'the write named the copy it was built on');
+  const queue = storedQueue();
+  assert.equal(queue.items[id].status, 'dismissed', 'the dismissal survived');
+  assert.equal(queue.items[other.json.suggestion.id].status, 'pending', 'and the new tip is stored');
+  await admin('POST', { action: 'dismiss', ids: [other.json.suggestion.id] });
+});
+
+test('a store that refuses every conditional write still saves, without the condition', async () => {
+  const day = dayFromNow(94);
+  const id = (await ai('POST', { key: WRITE_KEY }, { body: { action: 'suggest', title: 'Uten betingelse', start: `${day}T18:00`, why: 'x' } })).json.suggestion.id;
+  _resetSuggestionStoreCache();
+  refuseIfMatch = true;
+  const warn = mock.method(console, 'warn', () => {});
+  try {
+    const res = await admin('POST', { action: 'dismiss', ids: [id] });
+    assert.equal(res.status, 200, res.text);
+    assert.equal(storedQueue().items[id].status, 'dismissed');
+    assert.ok(warn.mock.calls.some(call => /without ifMatch/.test(String(call.arguments[0]))));
+  } finally {
+    warn.mock.restore();
+    refuseIfMatch = false;
+    _resetSuggestionStoreCache();
+  }
+});
+
+test('a tip turned down long before its date is remembered until after its date', () => {
+  const now = new Date('2031-01-02T12:00:00Z');
+  const make = at => suggestionFromInput({ title: 'Julebord', start: '2031-12-11T19:00', why: 'x' }, at).suggestion;
+  let queue = addSuggestion(emptyQueue(), make(now), now).queue;
+  queue = markDismissed(queue, [make(now).id], now).queue;
+  // 121 days on, the date is still ahead: it stays turned down.
+  const autumn = new Date(now.getTime() + SUGGESTION_KEEP_DECIDED_MS + 86400000);
+  const again = addSuggestion(queue, make(autumn), autumn);
+  assert.equal(again.status, 'exists');
+  assert.equal(again.item.status, 'dismissed');
+  // A month after its date it is forgotten.
+  assert.equal(Object.keys(pruneQueue(queue, new Date('2032-01-15T12:00:00Z')).items).length, 0);
 });

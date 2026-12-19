@@ -494,8 +494,10 @@ function describeSuggestion(item) {
 
 // Puts a tip in the private suggestion queue. Nothing goes into the calendar:
 // it waits under Kalenderforslag on the wall until somebody adds or dismisses
-// it. The same tip twice (same title, same start) is one tip, and a tip that
-// is in the calendar already is not suggested.
+// it. The same tip twice is one tip - also sent again worded or timed a little
+// differently (see findSameSuggestion in _suggestions.js) - so one turned down
+// stays turned down, and a tip that is in the calendar already is not
+// suggested.
 async function suggestEvent(input) {
   const now = new Date();
   const outcome = await enqueueSuggestion(input, { now, readEvents: async () => (await readDocument()).events });
@@ -506,7 +508,15 @@ async function suggestEvent(input) {
   const { item, notes } = outcome;
   const view = aiView(item, now);
   if (outcome.status === 'exists') {
-    return { status: 'exists', suggestion: view, text: `Already suggested (${view.status}), nothing added: ${describeSuggestion(item)} (id: ${item.id}).` };
+    const near = outcome.match === 'near';
+    return {
+      status: 'exists',
+      match: outcome.match,
+      suggestion: view,
+      text: near
+        ? `Looks like the same event as a tip already sent (${view.status}), so nothing was added: ${describeSuggestion(item)} (id: ${item.id}). The same name at about the same time counts as the same tip; a different day, or more than two hours apart, is a new one.`
+        : `Already suggested (${view.status}), nothing added: ${describeSuggestion(item)} (id: ${item.id}).`
+    };
   }
   return {
     status: 'suggested',
@@ -639,7 +649,7 @@ const WRITE_TOOLS = [
   {
     name: 'suggest_event',
     title: 'Suggest an event',
-    description: 'Puts a proactive tip - something nobody has said they are going to, like NIO Day or a big game night - in the private Kalenderforslag list on the wall. Nothing is added to the calendar until somebody picks it there and presses "Legg til valgte"; then it goes to the family calendar only. For a plan somebody has confirmed, use add_event instead. No invitation or email is sent. The same title at the same time again changes nothing.',
+    description: 'Puts a proactive tip - something nobody has said they are going to, like NIO Day or a big game night - in the private Kalenderforslag list on the wall. Nothing is added to the calendar until somebody picks it there and presses "Legg til valgte"; then it goes to the family calendar only. For a plan somebody has confirmed, use add_event instead. No invitation or email is sent. The same event again changes nothing, whatever became of it (a dismissed tip stays dismissed): that is the same name, ignoring case, punctuation and the year, starting at most two hours apart (or on the same day when either has no time). A different day, or more than two hours apart, is a new tip.',
     inputSchema: {
       type: 'object',
       required: ['title', 'start', 'why'],
