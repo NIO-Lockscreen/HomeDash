@@ -3575,7 +3575,9 @@
         box-shadow: 0 12px 28px rgba(70, 58, 44, 0.09);
       }
 
-      .admin-list-title { font-size: clamp(31px, 9vw, 42px); }
+      .admin-list-title { font-size: clamp(25px, 7vw, 32px); line-height: 1.06; }
+      .admin-list-subtitle { margin-top: 6px; overflow-wrap: anywhere; }
+      .admin-calendar-top > * { min-width: 0; }
       .admin-calendar-actions { align-items: stretch; }
       .admin-calendar-actions .btn { width: 100%; }
       .repeat-toggle { width: 100%; justify-content: flex-start; }
@@ -5818,7 +5820,10 @@
     }
 
     .admin-list-title-row { display: flex; align-items: center; gap: 10px; }
-    .admin-list-title-row .upcoming-title-group { gap: 12px; }
+    .admin-list-title-row .upcoming-title-group { gap: 8px; max-width: 100%; }
+    .admin-list-title-row .upcoming-title-group:not(.has-suggestions) { margin: 0; padding: 0; border: 0; }
+    .admin-list-title-row .admin-list-title { overflow-wrap: anywhere; }
+    .notes-view-actions { display: flex; margin-bottom: 12px; }
     .admin-suggest-btn { width: 44px; height: 44px; }
     .admin-suggest-btn::after { display: none; }
 
@@ -7195,8 +7200,7 @@
     </section>
   </div>
 
-  <!-- The notes, to read: the note icon under the clock opens this. Notes
-       are written and changed in the Q panel. -->
+  <!-- The note icon opens saved notes and a shortcut to the Q-panel editor. -->
   <div id="notesViewOverlay" class="config-overlay notes-view-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="notesViewTitle">
     <section class="config-modal notes-view-modal">
       <div class="config-head">
@@ -7205,6 +7209,7 @@
         </div>
         <button id="notesViewCloseBtn" class="config-close" type="button" aria-label="Close">×</button>
       </div>
+      <div class="notes-view-actions"><button id="notesViewNewBtn" class="btn secondary hidden" type="button">+ New note</button></div>
       <div id="notesViewList" class="notes-view-list"></div>
     </section>
   </div>
@@ -23891,9 +23896,7 @@ Cancel = choose whether to delete the whole series.`);
       saveDecidedSuggestions();
     }
 
-    // The button beside Upcoming (wall) or Upcoming tasks (phone): there for
-    // anyone with the admin PIN on the screen. Its label says how many wait;
-    // the group around it glows while there are some.
+    // Show the button and its glow only while suggestions are waiting.
     function renderSuggestionEntry() {
       const can = canReviewSuggestions();
       const waiting = suggestionUi.items.length;
@@ -23901,7 +23904,7 @@ Cancel = choose whether to delete the whole series.`);
       [['wallSuggestBtn', !adminMode], ['adminSuggestBtn', adminMode]].forEach(([id, here]) => {
         const button = document.getElementById(id);
         if (!button) return;
-        button.classList.toggle('hidden', !(can && here));
+        button.classList.toggle('hidden', !(can && here && waiting > 0));
         button.closest('[data-suggest-group]')?.classList.toggle('has-suggestions', can && here && waiting > 0);
         if (!button.firstElementChild) button.innerHTML = SUGGEST_SVG;
         if (button.getAttribute('aria-label') !== label) {
@@ -24298,18 +24301,19 @@ Cancel = choose whether to delete the whole series.`);
     // --- The note chip under the clock ------------------------------------
     //
     // Shown beside the to-do chip while there is a note; a tap shows them
-    // all, to read. They are written and changed in the Q panel only.
+    // all, plus a shortcut into the existing Q-panel note editor.
     const NOTE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5v-9a2 2 0 0 0-2-2h-13a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9z"/><path d="M14.5 20.5v-4a2 2 0 0 1 2-2h4"/><path d="M7.5 8.5h9M7.5 12.5h5"/></svg>';
 
     function noteChipHtml() {
       const count = Object.values(effectiveNotes().items).filter(noteScopeVisible).length;
-      if (!count) return '';
-      const label = count === 1 ? 'Read the note' : `Read the ${count} notes`;
+      if (!count && !hasSavedAdminPin()) return '';
+      const label = count === 0 ? 'Notes' : count === 1 ? 'Read the note' : `Read the ${count} notes`;
       return `<button class="clock-chip note-chip" type="button" data-note-chip aria-label="${label}" title="${label}">${NOTE_SVG}</button>`;
     }
 
     function renderNotesView() {
       if (!els.notesViewList) return;
+      document.getElementById('notesViewNewBtn')?.classList.toggle('hidden', !hasSavedAdminPin());
       const notes = sortedNotes();
       els.notesViewList.innerHTML = notes.length
         ? notes.map(note => {
@@ -24338,6 +24342,13 @@ Cancel = choose whether to delete the whole series.`);
     function bindNotesView() {
       if (adminMode || !els.notesViewOverlay) return;
       els.notesViewCloseBtn.addEventListener('click', closeNotesView);
+      document.getElementById('notesViewNewBtn')?.addEventListener('click', () => {
+        if (!hasSavedAdminPin()) return;
+        closeNotesView();
+        openWeatherDebug();
+        openNote('');
+        els.wxNotesSection?.scrollIntoView({ block: 'nearest' });
+      });
       els.notesViewOverlay.addEventListener('click', event => {
         if (event.target === els.notesViewOverlay) closeNotesView();
       });
