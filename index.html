@@ -24347,7 +24347,7 @@ Cancel = choose whether to delete the whole series.`);
         closeNotesView();
         openWeatherDebug();
         openNote('');
-        els.wxNotesSection?.scrollIntoView({ block: 'nearest' });
+        document.getElementById('wxNotesSection')?.scrollIntoView({ block: 'nearest' });
       });
       els.notesViewOverlay.addEventListener('click', event => {
         if (event.target === els.notesViewOverlay) closeNotesView();
