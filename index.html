@@ -7291,17 +7291,18 @@
     // which Hobby includes a million a month). Only when the marker changes
     // does a screen spend a real read on /api/events. Page boot, midnight,
     // taps and a few-hourly safety net still read on their own.
-    const SYNC_VERSION_POLL_MS = 30 * 1000;
-    const SYNC_VERSION_MIN_GAP_MS = 5 * 1000;
+    const SYNC_VERSION_POLL_MS = 2 * 60 * 1000;
+    const SYNC_VERSION_MIN_GAP_MS = 30 * 1000;
     const SYNC_VERSION_TIMEOUT_MS = 10 * 1000;
     // A missing marker is not cached by the CDN, so each look at it would be a
     // billed miss. Back right off and ask the server to create it instead.
     const SYNC_VERSION_MISSING_BACKOFF_MS = 30 * 60 * 1000;
+    const SYNC_VERSION_ERROR_BACKOFF_MS = 10 * 60 * 1000;
     const SYNC_VERSION_URL_KEY = 'homeOrganizerSyncVersionUrl';
     // While the marker is being read, the timed read only has to catch a marker
     // that failed to update, and a tap only has to look at the marker.
     const SAFETY_NET_REFRESH_MS = 3 * 60 * 60 * 1000;
-    const INTERACTION_FULL_REFRESH_AFTER_MS = 15 * 60 * 1000;
+    const INTERACTION_FAILED_MARKER_REFRESH_GAP_MS = 15 * 60 * 1000;
     // The server says when it could only get the CDN's older copy of the task
     // list; that copy is replaced within about a minute, so ask again.
     const STALE_READ_RETRY_DELAYS_MS = [15 * 1000, 30 * 1000, 60 * 1000];
@@ -7489,6 +7490,7 @@
       syncVersionLastOkAt: 0,
       syncVersionLastPollAt: 0,
       syncVersionBackoffUntil: 0,
+      staleReadBackoffUntil: 0,
       syncVersionPollActive: false,
       lastFreshEventLoadAt: 0,
       staleRetryTimer: null,
@@ -10222,7 +10224,7 @@
       // events deleted or added on another device are reflected immediately rather
       // than waiting for the next scheduled hourly refresh (which only runs 06-21).
       const todayKey = dateKey(now);
-      if (state.clockDateKey && state.clockDateKey !== todayKey) {
+      if (state.clockDateKey && state.clockDateKey !== todayKey && !document.hidden) {
         fetchEvents({ force: true, reason: 'day-change' }).catch(() => {});
       }
       state.clockDateKey = todayKey;
@@ -10266,7 +10268,7 @@
 
     function scheduleNextHourlyEventRefresh() {
       window.setTimeout(async () => {
-        if (isAutomaticEventRefreshWindow()) {
+        if (!document.hidden && isAutomaticEventRefreshWindow()) {
           // With the version marker being read, changes arrive through it and
           // this read is only a safety net for a marker that failed to update.
           const coveredByMarker = syncVersionHealthy() && Date.now() - state.lastFreshEventLoadAt < SAFETY_NET_REFRESH_MS;
@@ -10279,9 +10281,10 @@
 
     function requestInteractionRefresh() {
       const now = Date.now();
+      if (document.hidden) return;
       if (state.interactionRefreshTimer) clearTimeout(state.interactionRefreshTimer);
       state.interactionRefreshTimer = window.setTimeout(async () => {
-        if (state.eventFetchActive) return;
+        if (state.eventFetchActive || document.hidden) return;
         // A tap always looks at the marker when this screen knows where it is.
         // That is free, and it loads the task list when anything has changed.
         // Only when the marker cannot answer, or the last confirmed read is old
@@ -10289,13 +10292,15 @@
         // tap fall back to a full read (which keeps its minimum gap).
         if (state.syncVersionUrl) {
           await pollSyncVersion('interaction');
-          if (syncVersionHealthy() && Date.now() - state.lastFreshEventLoadAt < INTERACTION_FULL_REFRESH_AFTER_MS) {
+          if (syncVersionHealthy() && Date.now() - state.lastFreshEventLoadAt < SAFETY_NET_REFRESH_MS) {
             if (getPendingWrites().length) await processPendingWrites({ silent: true });
             return;
           }
           if (state.eventFetchActive) return;
         }
-        if (state.lastEventFetchAt && now - state.lastEventFetchAt < minEventFetchGapMs()) return;
+        // A broken marker must not turn every touch into a billed Blob head().
+        // Opening the calendar explicitly still forces an immediate read.
+        if (state.lastEventFetchAt && Date.now() - state.lastEventFetchAt < INTERACTION_FAILED_MARKER_REFRESH_GAP_MS) return;
         await fetchEvents({ force: true, reason: 'interaction' });
         await processPendingWrites({ silent: true });
       }, INTERACTION_FETCH_DEBOUNCE_MS);
@@ -11022,6 +11027,7 @@
       if (state.staleRetryTimer) clearTimeout(state.staleRetryTimer);
       state.staleRetryTimer = null;
       state.staleRetryAttempt = 0;
+      state.staleReadBackoffUntil = 0;
     }
 
     function scheduleStaleReadRetry(options = {}) {
@@ -11032,12 +11038,14 @@
         // the marker would start the whole round again; the safety-net read
         // picks the change up later.
         state.staleRetryAttempt = 0;
+        state.staleReadBackoffUntil = Date.now() + SYNC_VERSION_ERROR_BACKOFF_MS;
         markSyncVersionSeen(options.expectVersion);
         return;
       }
       state.staleRetryAttempt += 1;
       state.staleRetryTimer = window.setTimeout(() => {
         state.staleRetryTimer = null;
+        if (document.hidden) { state.staleRetryAttempt = 0; return; }
         fetchEvents({ force: true, reason: 'stale-retry', expectVersion: options.expectVersion }).catch(() => {});
       }, delay);
     }
@@ -11064,7 +11072,7 @@
     // when it moved. Free while nothing changes: the CDN answers from its cache
     // (a 304 to this browser), which Blob does not bill as an operation.
     async function pollSyncVersion(reason = 'timer') {
-      if (!state.syncVersionUrl || state.syncVersionPollActive) return;
+      if (document.hidden || !state.syncVersionUrl || state.syncVersionPollActive) return;
       const now = Date.now();
       if (now < state.syncVersionBackoffUntil) return;
       if (reason !== 'timer' && now - state.syncVersionLastPollAt < SYNC_VERSION_MIN_GAP_MS) return;
@@ -11079,14 +11087,19 @@
           fetchEvents({ force: true, reason: 'version-missing', ensureVersion: true }).catch(() => {});
           return;
         }
-        if (!response.ok) return;
+        if (!response.ok) {
+          state.syncVersionBackoffUntil = Date.now() + SYNC_VERSION_ERROR_BACKOFF_MS;
+          return;
+        }
+        state.syncVersionBackoffUntil = 0;
         state.syncVersionLastOkAt = Date.now();
         const version = String(data.updatedAt || '').trim();
         if (!version || version === state.syncVersionSeen) return;
         // A read is already on its way, or waiting out an older CDN copy.
-        if (state.eventFetchActive || state.staleRetryTimer) return;
+        if (state.eventFetchActive || state.staleRetryTimer || now < state.staleReadBackoffUntil) return;
         await fetchEvents({ force: true, reason: `version-${reason}`, expectVersion: version });
       } catch (error) {
+        state.syncVersionBackoffUntil = Date.now() + SYNC_VERSION_ERROR_BACKOFF_MS;
         console.warn('Could not read the sync version marker:', error);
       } finally {
         state.syncVersionPollActive = false;
@@ -11101,10 +11114,18 @@
       }, SYNC_VERSION_POLL_MS);
       // A screen that wakes up, comes back online or is shown again looks at
       // once instead of waiting out the interval.
+      const onResume = async reason => {
+        if (document.hidden) return;
+        await pollSyncVersion(reason);
+        if (!syncVersionHealthy() && !state.eventFetchActive &&
+            Date.now() - state.lastEventFetchAt >= INTERACTION_FAILED_MARKER_REFRESH_GAP_MS) {
+          await fetchEvents({ force: true, reason: 'resume-without-marker' });
+        }
+      };
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') pollSyncVersion('visible');
+        if (!document.hidden) onResume('visible');
       });
-      window.addEventListener('online', () => pollSyncVersion('online'));
+      window.addEventListener('online', () => onResume('online'));
     }
 
     // Which deployment answered. The first one this page sees is the one it
@@ -23964,12 +23985,14 @@ Cancel = choose whether to delete the whole series.`);
     // changed is read off a tiny public marker on the Blob CDN (a random value,
     // nothing else), free while it is unchanged, so a screen only spends a
     // real read when there is something new.
-    const SUGG_MARKER_POLL_MS = 5 * 60 * 1000;
-    const SUGG_MARKER_MIN_GAP_MS = 60 * 1000;
+    const SUGG_MARKER_POLL_MS = 10 * 60 * 1000;
+    const SUGG_MARKER_MISSING_BACKOFF_MS = 30 * 60 * 1000;
+    const SUGG_MARKER_ERROR_BACKOFF_MS = 10 * 60 * 1000;
+    const SUGG_MARKER_MIN_GAP_MS = 2 * 60 * 1000;
     const SUGG_FETCH_TIMEOUT_MS = 12 * 1000;
     const SUGG_WRITE_TIMEOUT_MS = 40 * 1000;
     const SUGG_RETRY_DELAYS_MS = [1500, 4000];
-    const SUGG_STALE_RETRY_MS = 15 * 1000;
+    const SUGG_STALE_RETRY_DELAYS_MS = [30 * 1000, 60 * 1000, 120 * 1000];
     const SUGG_DECIDED_KEY = 'homedashSuggestionsDecided';
     const SUGG_DECIDED_MS = 15 * 60 * 1000;
     const SUGG_TIME_ZONE = 'Europe/Oslo';
@@ -23985,6 +24008,9 @@ Cancel = choose whether to delete the whole series.`);
       markerSeen: '',
       markerPolling: false,
       markerLastPollAt: 0,
+      markerBackoffUntil: 0,
+      pendingMarkerVersion: '',
+      staleRetryAttempt: 0,
       staleRetryTimer: null,
       // Tips this screen added or turned down lately: id -> { at, until }.
       // A list read before that, or one the server could not confirm as the
@@ -24197,13 +24223,32 @@ Cancel = choose whether to delete the whole series.`);
         applySuggestionList(data.suggestions, { fresh: data.fresh !== false, readAt });
         // The CDN handed back the copy from before the last change: look
         // again shortly instead of trusting it.
-        if (data.fresh === false && !suggestionUi.staleRetryTimer) {
-          suggestionUi.staleRetryTimer = setTimeout(() => {
-            suggestionUi.staleRetryTimer = null;
-            fetchSuggestions({ force: true }).catch(() => {});
-          }, SUGG_STALE_RETRY_MS);
+        if (data.fresh === false) {
+          if (!suggestionUi.staleRetryTimer) {
+            const delay = SUGG_STALE_RETRY_DELAYS_MS[suggestionUi.staleRetryAttempt];
+            if (delay === undefined) {
+              // Never chase a stale Blob copy forever. Let the next normal
+              // marker poll (or explicit open) try again, after cooldown.
+              suggestionUi.staleRetryAttempt = 0;
+              suggestionUi.markerBackoffUntil = Date.now() + SUGG_MARKER_ERROR_BACKOFF_MS;
+            } else {
+              suggestionUi.staleRetryAttempt += 1;
+              suggestionUi.staleRetryTimer = setTimeout(() => {
+                suggestionUi.staleRetryTimer = null;
+                if (document.hidden) { suggestionUi.staleRetryAttempt = 0; return; }
+                fetchSuggestions({ force: true }).catch(() => {});
+              }, delay);
+            }
+          }
+        } else {
+          if (suggestionUi.staleRetryTimer) clearTimeout(suggestionUi.staleRetryTimer);
+          suggestionUi.staleRetryTimer = null;
+          suggestionUi.staleRetryAttempt = 0;
+          if (suggestionUi.pendingMarkerVersion) suggestionUi.markerSeen = suggestionUi.pendingMarkerVersion;
+          suggestionUi.pendingMarkerVersion = '';
         }
       } catch (error) {
+        suggestionUi.markerBackoffUntil = Date.now() + SUGG_MARKER_ERROR_BACKOFF_MS;
         console.warn('Calendar suggestions:', error);
       } finally {
         suggestionUi.fetching = false;
@@ -24215,23 +24260,36 @@ Cancel = choose whether to delete the whole series.`);
     // suggestion has ever been made, and nothing else is read.
     async function pollSuggestionMarker(reason = 'timer') {
       const url = suggestionsMarkerUrl();
-      if (!url || !canReviewSuggestions() || suggestionUi.markerPolling) return;
+      if (document.hidden || !url || !canReviewSuggestions() || suggestionUi.markerPolling || suggestionUi.fetching) return;
       const now = Date.now();
-      if (reason !== 'timer' && reason !== 'boot' && reason !== 'open' && now - suggestionUi.markerLastPollAt < SUGG_MARKER_MIN_GAP_MS) return;
+      if (reason !== 'open' && now < suggestionUi.markerBackoffUntil) return;
+      if (reason !== 'open' && suggestionUi.markerLastPollAt && now - suggestionUi.markerLastPollAt < SUGG_MARKER_MIN_GAP_MS) return;
       suggestionUi.markerPolling = true;
       suggestionUi.markerLastPollAt = now;
       try {
         const { response, data } = await fetchJsonWithTimeout(url, { cache: 'no-cache' }, SUGG_FETCH_TIMEOUT_MS);
         if (response.status === 404) {
-          if (suggestionUi.items.length || !suggestionUi.loaded) applySuggestionList([]);
+          // Missing marker is not a cache hit. Repeated 404s used to spend
+          // an operation on every timer/tap even when no suggestions existed.
+          suggestionUi.markerBackoffUntil = Date.now() + SUGG_MARKER_MISSING_BACKOFF_MS;
+          if (!suggestionUi.loaded) applySuggestionList([]);
+          if (reason === 'open') await fetchSuggestions({ force: true });
           return;
         }
-        if (!response.ok) return;
+        if (!response.ok) {
+          suggestionUi.markerBackoffUntil = Date.now() + SUGG_MARKER_ERROR_BACKOFF_MS;
+          if (reason === 'open') await fetchSuggestions({ force: true });
+          return;
+        }
+        suggestionUi.markerBackoffUntil = 0;
         const version = String(data.v || '');
-        if (!version || version === suggestionUi.markerSeen) return;
-        suggestionUi.markerSeen = version;
+        if (!version || version === suggestionUi.markerSeen || suggestionUi.staleRetryTimer) return;
+        // Remember the version only after the list is successfully refreshed.
+        suggestionUi.pendingMarkerVersion = version;
         await fetchSuggestions({ force: reason !== 'boot' });
       } catch (error) {
+        suggestionUi.markerBackoffUntil = Date.now() + SUGG_MARKER_ERROR_BACKOFF_MS;
+        if (reason === 'open') await fetchSuggestions({ force: true });
         console.warn('Could not read the suggestions marker:', error);
       } finally {
         suggestionUi.markerPolling = false;
@@ -24354,8 +24412,13 @@ Cancel = choose whether to delete the whole series.`);
       const modal = overlay.querySelector('.config-modal');
       modal.scrollTop = 0;
       modal.focus({ preventScroll: true });
-      if (!suggestionUi.loaded) fetchSuggestions({ force: true });
-      else pollSuggestionMarker('open');
+      // Explicit opening is the immediate refresh path, even when a missing
+      // or failing marker is under its automatic backoff. One list request,
+      // not a marker request followed by a list request.
+      if (suggestionUi.staleRetryTimer) clearTimeout(suggestionUi.staleRetryTimer);
+      suggestionUi.staleRetryTimer = null;
+      suggestionUi.staleRetryAttempt = 0;
+      fetchSuggestions({ force: true });
     }
 
     function closeSuggestionsView() {
