@@ -1515,6 +1515,22 @@
       padding-right: 4px;
     }
 
+    /* Cinema QR is a private, live PIN-authenticated attachment. Keep the
+       original QR on a white quiet zone; never crop, tint or overlay it. */
+    .cinema-ticket[hidden] { display: none !important; }
+    .cinema-ticket { display:grid; justify-items:center; gap:10px; padding:12px;
+      background:#fff; color:#161616; border-radius:14px; max-width:100%;
+      box-sizing:border-box; user-select:none; }
+    .cinema-ticket-title { font-weight:850; font-size:clamp(12px,1vw,16px); }
+    .cinema-ticket figure { margin:0; width:min(100%,340px); display:grid; justify-items:center; gap:4px; }
+    .cinema-ticket figcaption { font-size:12px; color:#555; }
+    .cinema-ticket img, .cinema-ticket img:only-child, .event-hero .cinema-ticket img {
+      width:100%; height:auto; max-width:340px; max-height:none; object-fit:contain;
+      border-radius:0; transform:none; filter:none; image-rendering:pixelated;
+      padding:10px; box-sizing:border-box; background:#fff; display:block;
+    }
+    .cinema-ticket-status { font-weight:750; font-size:13px; color:#444; }
+
     .hero-back-actions {
       display: flex;
       gap: 8px;
@@ -5371,6 +5387,7 @@
     .clock-chip.is-on { background: #2f2b27; border-color: #2f2b27; color: #fff; opacity: 1; }
     /* The note icon: the same chip, the icon alone (only while there is a note). */
     .clock-chip.note-chip { justify-content: center; }
+    .admin-shell.editor-open #adminMonthOpenBtn { display:none; }
     body.work-mode .todo-chip.is-on { background: var(--work-ink); border-color: var(--work-ink); }
 
     .mode-pill {
@@ -6532,7 +6549,7 @@
         <div id="clockFace" class="clock-face">
           <div class="time-line"><span id="timeDisplay">10:42</span><span id="ampmDisplay" class="ampm" aria-hidden="true"></span></div>
           <div id="dateDisplay" class="date-line">Monday, May 12</div>
-          <div id="clockChips" class="clock-chips" aria-label="To-do list, notes and mode"></div>
+          <div id="clockChips" class="clock-chips" aria-label="To-do list, notes, calendar and mode"></div>
           <div id="weekView" class="week-view" aria-label="Week overview"></div>
         </div>
       </article>
@@ -6599,6 +6616,7 @@
       <div class="admin-header-actions">
         <span id="adminModePill" class="admin-mode-pill hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18"/></svg>Work</span>
         <div class="pill" id="adminClock" title="Hold for the Q panel">--:--</div>
+        <button id="adminMonthOpenBtn" class="clock-chip month-open-btn" type="button" aria-label="Open month calendar and Sofia periods" aria-haspopup="dialog" aria-controls="monthOverlay" title="Open month calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="M8 14h2m4 0h2m-8 4h2m4 0h2"/></svg><span>Month</span></button>
         <button id="returnToDisplayBtn" class="btn desktop-return-btn" type="button">View home screen</button>
       </div>
     </header>
@@ -6954,6 +6972,7 @@
 
         <div class="button-row">
           <button id="saveConfigBtn" class="btn" type="button">Save PIN</button>
+          <button id="forgetConfigPinBtn" class="btn secondary" type="button">Forget PIN on this device</button>
           <button id="reloadConfigBtn" class="btn secondary" type="button">Retry pending saves</button>
         </div>
         <div id="configStatus" class="status-line"></div>
@@ -7416,8 +7435,6 @@
       config: {
         localOnly: true
       },
-      longPressTimer: null,
-      longPressOpened: false,
       monthViewDate: new Date(),
       selectedDaughterPeriodKey: null,
       daughterEditorMode: 'edit',
@@ -8590,6 +8607,19 @@
       }
     }
 
+    function openMonthFromControl(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      // This is a deliberate native-button click (including keyboard
+      // activation). Do not interrupt an open editor or a modal dialog.
+      if (adminMode && els.adminView?.classList.contains('editor-open')) return;
+      if ([...document.querySelectorAll('[aria-modal="true"]')].some(dialog =>
+        !dialog.closest('.hidden,[hidden]') && dialog.getClientRects().length)) return;
+      const selection = window.getSelection?.();
+      if (selection && !selection.isCollapsed) return;
+      openMonthView(true);
+    }
+
     function openMonthView(resetToCurrent = true) {
       if (!els.monthOverlay) return;
       if (resetToCurrent) state.monthViewDate = new Date();
@@ -8669,6 +8699,7 @@
       if (!els.monthOverlay) return;
       loadDaughterPeriodOverrides();
       els.monthCloseBtn?.addEventListener('click', closeMonthView);
+      document.getElementById('adminMonthOpenBtn')?.addEventListener('click', openMonthFromControl);
       els.monthOverlay.addEventListener('click', event => {
         if (event.target === els.monthOverlay) closeMonthView();
       });
@@ -9346,7 +9377,10 @@
 
     function hideSelectedEventPanel() {
       els.weatherCard.classList.remove('show-selected-event');
-      if (els.selectedEventPanel) els.selectedEventPanel.innerHTML = '';
+      if (els.selectedEventPanel) {
+        clearCinemaTicketViews(els.selectedEventPanel);
+        els.selectedEventPanel.innerHTML = '';
+      }
     }
 
 
@@ -9835,6 +9869,7 @@
       els.heroEvent.classList.add('day-ring');
       els.heroEvent.classList.toggle('is-sofia-day', isOnSofiaDay(event));
       if (els.heroBack) {
+        clearCinemaTicketViews(els.heroBack);
         els.heroBack.innerHTML = `
           <div class="hero-back-head">
             <div class="selected-event-kicker">Task details</div>
@@ -9842,6 +9877,7 @@
           </div>
           <h2 class="hero-back-title">${htmlEscape(event.title)}</h2>
           <div class="hero-back-scroll">
+            ${cinemaTicketSlot(event, state.heroEventFlipped)}
             <div class="hero-back-detail">${linkifyText(eventDetailsText(event))}</div>
             ${emailReminderStatusHtml(event, 'hero')}
           </div>
@@ -9853,6 +9889,7 @@
           </div>
           <div class="hero-back-return">Upcoming tasks open here. It returns to today automatically after 5 minutes.</div>
         `;
+        if (state.heroEventFlipped) hydrateCinemaTickets(els.heroBack);
       }
     }
 
@@ -9874,6 +9911,7 @@
       const details = eventDetailsText(first);
 
       els.weatherCard.classList.add('show-selected-event');
+      clearCinemaTicketViews(els.selectedEventPanel);
       els.selectedEventPanel.innerHTML = `
         <div class="selected-event-flip${state.selectedEventFlipped ? ' is-flipped' : ''}" data-selected-flip>
           <div class="selected-event-inner">
@@ -9895,6 +9933,7 @@
               <div class="selected-event-kicker">Task details</div>
               <h2 class="selected-event-title">${htmlEscape(first.title)}</h2>
               <div class="selected-event-scroll">
+                ${cinemaTicketSlot(first, state.selectedEventFlipped)}
                 <div class="selected-event-detail">${linkifyText(details)}</div>
                 ${emailReminderStatusHtml(first, 'selected')}
               </div>
@@ -9909,6 +9948,7 @@
           </div>
         </div>
       `;
+      if (state.selectedEventFlipped) hydrateCinemaTickets(els.selectedEventPanel);
     }
 
     function stopSelectedDayCycle() {
@@ -11453,6 +11493,7 @@
       if (isOverlayOpen(els.calSettingsOverlay)) renderCalSettingsBirthdays();
 
       if (!hasMainEvent) {
+        clearCinemaTicketViews(els.heroBack);
         renderWeekView();
         hideSelectedEventPanel();
       } else {
@@ -16292,7 +16333,7 @@
       let pin = getPin().trim();
       if (pin) return pin;
       pin = (prompt('Enter the admin PIN for the TV settings:') || '').trim();
-      if (pin) localStorage.setItem('homeOrganizerAdminPin', pin);
+      if (pin) saveAdminPinOnDevice(pin);
       return pin;
     }
 
@@ -17197,7 +17238,7 @@
       if (!confirm('Delete ALL tasks/events from Home Organizer?')) return;
       if (!confirm('Last check: this clears the shared calendar list for everyone. Continue?')) return;
 
-      localStorage.setItem('homeOrganizerAdminPin', pin);
+      saveAdminPinOnDevice(pin);
       setDangerStatus('Deleting all tasks/events…');
       if (els.deleteAllEventsBtn) els.deleteAllEventsBtn.disabled = true;
       try {
@@ -17231,13 +17272,113 @@
       return localStorage.getItem('homeOrganizerAdminPin') || '';
     }
 
+    // Only the flipped/expanded card asks for its own ticket, and only if a
+    // PIN has been entered on this device. No ticket data, URL or indication
+    // of availability is part of the ordinary public calendar event.
+    const cinemaTicketRequests = new Map();
+    function cinemaTicketSlot(event, visible = true) {
+      const id = event?._sourceId || event?.id || '';
+      if (!visible || !getPin().trim() || !/^[A-Za-z0-9_-]{1,128}$/.test(id) ||
+          (event.repeat && event.repeat !== 'none') ||
+          !/kino|cinema|\b(?:nova|prinsen)\s*\d+\b/i.test([event.title,event.location].join(' '))) return '';
+      return '<div class="cinema-ticket" data-cinema-ticket="' + htmlEscape(id) + '" hidden></div>';
+    }
+
+    function clearCinemaTicketViews(root = document) {
+      if (!root) return;
+      const slots = root.querySelectorAll('[data-cinema-ticket]');
+      for (const slot of slots) {
+        const pending = cinemaTicketRequests.get(slot);
+        if (pending) { pending.abort(); cinemaTicketRequests.delete(slot); }
+        for (const img of slot.querySelectorAll('img')) img.removeAttribute('src');
+        slot.replaceChildren();
+        slot.hidden = true;
+        delete slot.dataset.ticketRequested;
+      }
+    }
+
+    function saveAdminPinOnDevice(pin) {
+      const old = getPin();
+      localStorage.setItem('homeOrganizerAdminPin', pin);
+      if (pin !== old) clearCinemaTicketViews();
+    }
+
+    async function hydrateCinemaTicket(slot) {
+      const pin = getPin().trim();
+      if (!pin || document.hidden || !slot?.isConnected || slot.dataset.ticketRequested) return;
+      const id = slot.dataset.cinemaTicket;
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
+      slot.dataset.ticketRequested = '1';
+      const controller = new AbortController();
+      cinemaTicketRequests.set(slot, controller);
+      const current = () => slot.isConnected && !document.hidden &&
+        getPin().trim() === pin && cinemaTicketRequests.get(slot) === controller;
+      try {
+        const response = await fetch('/api/cinema-ticket?id=' + encodeURIComponent(id), {
+          cache:'no-store', credentials:'same-origin', headers:{'x-admin-pin':pin}, signal:controller.signal
+        });
+        if (!current()) return;
+        if (response.status === 429) {
+          const note = document.createElement('span');
+          note.className = 'cinema-ticket-status';
+          note.textContent = 'Ticket temporarily locked. Try again later.';
+          slot.replaceChildren(note); slot.hidden = false; return;
+        }
+        // No ticket, wrong PIN and failures never reveal or cache a QR.
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!current() || !Array.isArray(data?.images) || !data.images.length || data.images.length > 6 ||
+            data.images.some(value => typeof value !== 'string' || value.length > 327680 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value))) return;
+        const title = document.createElement('div');
+        title.className = 'cinema-ticket-title'; title.textContent = 'Cinema ticket';
+        const content = document.createDocumentFragment();
+        content.append(title);
+        data.images.forEach((value,i) => {
+          const figure = document.createElement('figure'), image = document.createElement('img');
+          image.alt = 'Cinema ticket QR code' + (data.images.length > 1 ? ' ' + (i+1) : '');
+          image.referrerPolicy = 'no-referrer'; image.draggable = false;
+          image.src = 'data:image/png;base64,' + value;
+          figure.append(image);
+          if (data.images.length > 1) {
+            const label = document.createElement('figcaption');
+            label.textContent = 'Ticket ' + (i+1) + ' of ' + data.images.length; figure.append(label);
+          }
+          content.append(figure);
+        });
+        if (!current()) return;
+        slot.replaceChildren(content);
+        slot.hidden = false;
+      } catch {
+        // Abort, expired auth or a network problem: stay hidden.
+      } finally {
+        if (cinemaTicketRequests.get(slot) === controller) cinemaTicketRequests.delete(slot);
+      }
+    }
+
+    function hydrateCinemaTickets(root = document) {
+      if (!root || document.hidden || !getPin().trim()) return;
+      for (const slot of root.querySelectorAll('[data-cinema-ticket]')) hydrateCinemaTicket(slot);
+    }
+
+    // A changed/removed PIN, a hidden tab or BFCache navigation invalidate
+    // both active requests and rendered pixels. No QR goes in browser storage.
+    window.addEventListener('storage', event => {
+      if (event.key === 'homeOrganizerAdminPin' || event.key === null) clearCinemaTicketViews();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearCinemaTicketViews();
+      else hydrateCinemaTickets();
+    });
+    window.addEventListener('pagehide', () => clearCinemaTicketViews());
+    window.addEventListener('pageshow', event => { if (event.persisted) hydrateCinemaTickets(); });
+
     function ensureDisplayActionPin() {
       if (adminMode) return true;
       const existingPin = getPin().trim();
       if (existingPin) return true;
       const pin = prompt('Enter the admin PIN to change this task:');
       if (!pin || !pin.trim()) return false;
-      localStorage.setItem('homeOrganizerAdminPin', pin.trim());
+      saveAdminPinOnDevice(pin.trim());
       if (els.pinInput) els.pinInput.value = pin.trim();
       if (els.configPinInput) els.configPinInput.value = pin.trim();
       return true;
@@ -17480,7 +17621,7 @@
         setConfigStatus('Enter the admin PIN first.', true);
         return;
       }
-      localStorage.setItem('homeOrganizerAdminPin', pin);
+      saveAdminPinOnDevice(pin);
       if (els.pinInput) els.pinInput.value = pin;
       setConfigStatus('PIN saved on this device.');
       updateLocalQueueStatus();
@@ -17496,6 +17637,18 @@
         if (event.key === 'Escape' && !els.configOverlay.classList.contains('hidden')) closeConfigMenu();
       });
       els.saveConfigBtn?.addEventListener('click', saveConfig);
+      document.getElementById('forgetConfigPinBtn')?.addEventListener('click', () => {
+        if (!confirm('Forget the admin PIN on this device? Private tickets and editing will be locked. Pending changes are kept.')) return;
+        localStorage.removeItem('homeOrganizerAdminPin');
+        clearCinemaTicketViews();
+        if (els.pinInput) els.pinInput.value = '';
+        if (els.configPinInput) els.configPinInput.value = '';
+        closeAdminTaskActions();
+        renderAdminEvents();
+        renderDisplay();
+        setConfigStatus('PIN removed. Private tickets are locked.');
+        updateLocalQueueStatus();
+      });
       els.reloadConfigBtn?.addEventListener('click', async () => {
         setConfigStatus('Retrying pending saves…');
         await processPendingWrites({ silent: false });
@@ -17509,30 +17662,10 @@
         setConfigStatus(describeWriteError() || 'Some saves are still pending. I will keep retrying.', true);
       });
 
-      const startHold = event => {
-        if (event.target.closest?.('.month-modal, .config-modal, .cal-settings-overlay, .notes-view-overlay, .suggestions-overlay, .weather-modal, .danger-modal, .task-action-sheet, .edge-panel, .video-overlay, .tent-view, .wx-debug, .todo-panel, .clock-chips, .phone-app-overlay, input, textarea, button, select, a')) return;
-        if (els.monthOverlay && !els.monthOverlay.classList.contains('hidden')) return;
-        state.longPressOpened = false;
-        clearTimeout(state.longPressTimer);
-        state.longPressTimer = setTimeout(() => {
-          state.longPressOpened = true;
-          openMonthView(true);
-        }, 850);
-      };
-      const cancelHold = () => {
-        clearTimeout(state.longPressTimer);
-        state.longPressTimer = null;
-      };
-
-      window.addEventListener('pointerdown', startHold, { passive: true });
-      window.addEventListener('pointerup', cancelHold, { passive: true });
-      window.addEventListener('pointercancel', cancelHold, { passive: true });
-      window.addEventListener('pointermove', event => {
-        if (Math.abs(event.movementX || 0) + Math.abs(event.movementY || 0) > 12) cancelHold();
-      }, { passive: true });
-      window.addEventListener('contextmenu', event => {
-        if (state.longPressOpened) event.preventDefault();
-      });
+      // The old hold-anywhere gesture opened Sofia's month view while a
+      // person was selecting text, scrolling or editing. Month is now a
+      // dedicated control only; no document-wide hold timer or keyboard
+      // shortcut can interrupt a task.
     }
 
     function toLocalInputValue(dateLike) {
@@ -18069,7 +18202,10 @@ Cancel = choose whether to delete the whole series.`);
         els.taskActionOverlay.classList.add('hidden');
         els.taskActionOverlay.setAttribute('aria-hidden', 'true');
       }
-      if (els.taskActionContent) els.taskActionContent.innerHTML = '';
+      if (els.taskActionContent) {
+        clearCinemaTicketViews(els.taskActionContent);
+        els.taskActionContent.innerHTML = '';
+      }
     }
 
     function openAdminTaskActions(instanceId) {
@@ -18082,6 +18218,7 @@ Cancel = choose whether to delete the whole series.`);
       const emailText = reminderSummary(event);
       const reminderText = emailText ? `<div class="task-action-meta">✉ ${htmlEscape(emailText)}</div>` : '';
       const recurringText = event._isRecurring ? '<div class="task-action-meta">Repeating task. Delete will ask if you want this one occurrence or the whole series.</div>' : '';
+      clearCinemaTicketViews(els.taskActionContent);
       els.taskActionContent.innerHTML = `
         <div class="task-action-head">
           <span class="event-thumb"><img alt="" src="${htmlEscape(event.imageUrl || placeholderFor(sourceId, event.title))}" style="${imageFocusStyle(event)}" data-fallback-seed="${htmlEscape(sourceId)}" data-fallback-label="${htmlEscape(event.title)}"></span>
@@ -18093,6 +18230,7 @@ Cancel = choose whether to delete the whole series.`);
           </div>
           <button class="btn secondary" type="button" data-action-close>Close</button>
         </div>
+        ${cinemaTicketSlot(event)}
         <div class="task-action-note">${linkifyText(noteText)}</div>
         <div class="task-action-controls">
           <label>
@@ -18118,6 +18256,7 @@ Cancel = choose whether to delete the whole series.`);
       dateInput?.addEventListener('change', labelChangeDateButton);
       els.taskActionOverlay.classList.remove('hidden');
       els.taskActionOverlay.setAttribute('aria-hidden', 'false');
+      hydrateCinemaTickets(els.taskActionContent);
     }
 
 
@@ -18537,7 +18676,7 @@ Cancel = choose whether to delete the whole series.`);
     function bindAdmin() {
       els.pinInput.value = getPin();
       els.savePinBtn.addEventListener('click', () => {
-        localStorage.setItem('homeOrganizerAdminPin', els.pinInput.value.trim());
+        saveAdminPinOnDevice(els.pinInput.value.trim());
         if (els.configPinInput) els.configPinInput.value = els.pinInput.value.trim();
         renderAdminShell();
         renderAdminEvents();
@@ -18633,7 +18772,7 @@ Cancel = choose whether to delete the whole series.`);
         setStatus('Saving…');
         try {
           if (els.pinInput.value.trim() && els.pinInput.value.trim() !== getPin()) {
-            localStorage.setItem('homeOrganizerAdminPin', els.pinInput.value.trim());
+            saveAdminPinOnDevice(els.pinInput.value.trim());
           }
           const uploadedUrl = await uploadImageIfNeeded();
           // A picture this task borrowed from another kind - a lege photo on a
@@ -22693,7 +22832,7 @@ Cancel = choose whether to delete the whole series.`);
         qPanelHold.timer = null;
       };
       target.addEventListener('pointerdown', event => {
-        // Keeps the hold-anywhere month view from starting underneath.
+        // Isolate this clock gesture from other pointer controls.
         event.stopPropagation();
         qPanelHold.fired = false;
         cancel();
@@ -22984,6 +23123,7 @@ Cancel = choose whether to delete the whole series.`);
       const todoLabel = openCount ? `<span class="chip-count">${openCount}</span> to do` : 'To-do';
       let html = `<button class="clock-chip todo-chip${todoOn ? ' is-on' : ''}${!openCount && !todoOn ? ' is-quiet' : ''}" type="button" data-todo-chip aria-pressed="${todoOn}">${CHECKLIST_SVG}<span>${todoLabel}</span></button>`;
       html += noteChipHtml();
+      html += '<button class="clock-chip month-open-btn" type="button" data-month-open aria-label="Open month calendar and Sofia periods" aria-haspopup="dialog" aria-controls="monthOverlay" title="Open month calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="M8 14h2m4 0h2m-8 4h2m4 0h2"/></svg><span>Month</span></button>';
       if (workMode.on) {
         html += `<button class="clock-chip mode-pill" type="button" data-mode-pill aria-pressed="${workMode.showFamily}" aria-label="Work mode. ${workMode.showFamily ? 'Hide' : 'Show'} the family calendar">${BRIEFCASE_SVG}<span>Work <span class="mode-pill-sub">· ${workMode.showFamily ? '+ family' : 'family hidden'}</span></span></button>`;
       }
@@ -23235,6 +23375,10 @@ Cancel = choose whether to delete the whole series.`);
           setCardPanel(els.displayView.classList.contains('todo-mode') ? 'weather' : 'todo');
           return;
         }
+        if (event.target.closest('[data-month-open]')) {
+          openMonthFromControl(event);
+          return;
+        }
         if (event.target.closest('[data-note-chip]')) {
           openNotesView();
           return;
@@ -23251,8 +23395,7 @@ Cancel = choose whether to delete the whole series.`);
         holdTimer = null;
       };
       panel.addEventListener('pointerdown', event => {
-        // The page opens the month view on a hold; that does not belong to the
-        // list.
+        // Keep list holds isolated from other pointer controls.
         event.stopPropagation();
         holdFired = false;
         cancelHold();
