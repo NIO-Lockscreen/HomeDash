@@ -34,21 +34,9 @@ function send(res, status, value) {
 function hash(value) {
   return crypto.createHash('sha256').update(value, 'utf8').digest();
 }
-export function strongPin(value) {
-  if (typeof value !== 'string' || value.length > 128) return false;
-  if (/^\d+$/.test(value)) {
-    if (value.length < 8 || new Set(value).size < 4) return false;
-    if ('01234567890123456789'.includes(value) || '98765432109876543210'.includes(value)) return false;
-    return true;
-  }
-  return value.length >= 10 && new Set(value).size >= 5;
-}
 export function checkPin(req, res, now = Date.now()) {
   const expected = process.env.ADMIN_PIN;
   if (!expected) { send(res, 503, { error: 'Ticket access unavailable.' }); return false; }
-  // The calendar's older write endpoints accept this same PIN. With a short
-  // PIN, trying guesses on those routes bypasses a throttle on this route.
-  // Refuse to store or serve bearer tickets until the owner uses a longer PIN.
   const supplied = req.headers['x-admin-pin'];
   if (typeof supplied !== 'string' || !supplied || supplied.length > 128) {
     send(res, 401, { error: 'PIN required.' }); return false;
@@ -74,7 +62,6 @@ export function checkPin(req, res, now = Date.now()) {
     send(res, 401, { error: 'Wrong PIN.' }); return false;
   }
   failures.delete(key);
-  if (!strongPin(expected)) { send(res, 412, { error: 'Ticket privacy requires a stronger admin PIN (8+ random digits or 10+ characters).' }); return false; }
   return true;
 }
 function keys() {

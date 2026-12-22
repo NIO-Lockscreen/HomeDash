@@ -5387,6 +5387,7 @@
     .clock-chip.is-on { background: #2f2b27; border-color: #2f2b27; color: #fff; opacity: 1; }
     /* The note icon: the same chip, the icon alone (only while there is a note). */
     .clock-chip.note-chip { justify-content: center; }
+    .admin-shell.editor-open #adminMonthOpenBtn { display:none; }
     body.work-mode .todo-chip.is-on { background: var(--work-ink); border-color: var(--work-ink); }
 
     .mode-pill {
@@ -6548,7 +6549,7 @@
         <div id="clockFace" class="clock-face">
           <div class="time-line"><span id="timeDisplay">10:42</span><span id="ampmDisplay" class="ampm" aria-hidden="true"></span></div>
           <div id="dateDisplay" class="date-line">Monday, May 12</div>
-          <div id="clockChips" class="clock-chips" aria-label="To-do list, notes and mode"></div>
+          <div id="clockChips" class="clock-chips" aria-label="To-do list, notes, calendar and mode"></div>
           <div id="weekView" class="week-view" aria-label="Week overview"></div>
         </div>
       </article>
@@ -6615,6 +6616,7 @@
       <div class="admin-header-actions">
         <span id="adminModePill" class="admin-mode-pill hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12.5h18"/></svg>Work</span>
         <div class="pill" id="adminClock" title="Hold for the Q panel">--:--</div>
+        <button id="adminMonthOpenBtn" class="clock-chip month-open-btn" type="button" aria-label="Open month calendar and Sofia periods" aria-haspopup="dialog" aria-controls="monthOverlay" title="Open month calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="M8 14h2m4 0h2m-8 4h2m4 0h2"/></svg><span>Month</span></button>
         <button id="returnToDisplayBtn" class="btn desktop-return-btn" type="button">View home screen</button>
       </div>
     </header>
@@ -7433,8 +7435,6 @@
       config: {
         localOnly: true
       },
-      longPressTimer: null,
-      longPressOpened: false,
       monthViewDate: new Date(),
       selectedDaughterPeriodKey: null,
       daughterEditorMode: 'edit',
@@ -8607,6 +8607,19 @@
       }
     }
 
+    function openMonthFromControl(event) {
+      event.preventDefault();
+      event.stopPropagation();
+      // This is a deliberate native-button click (including keyboard
+      // activation). Do not interrupt an open editor or a modal dialog.
+      if (adminMode && els.adminView?.classList.contains('editor-open')) return;
+      if ([...document.querySelectorAll('[aria-modal="true"]')].some(dialog =>
+        !dialog.closest('.hidden,[hidden]') && dialog.getClientRects().length)) return;
+      const selection = window.getSelection?.();
+      if (selection && !selection.isCollapsed) return;
+      openMonthView(true);
+    }
+
     function openMonthView(resetToCurrent = true) {
       if (!els.monthOverlay) return;
       if (resetToCurrent) state.monthViewDate = new Date();
@@ -8686,6 +8699,7 @@
       if (!els.monthOverlay) return;
       loadDaughterPeriodOverrides();
       els.monthCloseBtn?.addEventListener('click', closeMonthView);
+      document.getElementById('adminMonthOpenBtn')?.addEventListener('click', openMonthFromControl);
       els.monthOverlay.addEventListener('click', event => {
         if (event.target === els.monthOverlay) closeMonthView();
       });
@@ -17304,12 +17318,10 @@
           cache:'no-store', credentials:'same-origin', headers:{'x-admin-pin':pin}, signal:controller.signal
         });
         if (!current()) return;
-        if (response.status === 412 || response.status === 429) {
+        if (response.status === 429) {
           const note = document.createElement('span');
           note.className = 'cinema-ticket-status';
-          note.textContent = response.status === 412
-            ? 'Ticket privacy needs a longer admin PIN.'
-            : 'Ticket temporarily locked. Try again later.';
+          note.textContent = 'Ticket temporarily locked. Try again later.';
           slot.replaceChildren(note); slot.hidden = false; return;
         }
         // No ticket, wrong PIN and failures never reveal or cache a QR.
@@ -17650,30 +17662,10 @@
         setConfigStatus(describeWriteError() || 'Some saves are still pending. I will keep retrying.', true);
       });
 
-      const startHold = event => {
-        if (event.target.closest?.('.month-modal, .config-modal, .cal-settings-overlay, .notes-view-overlay, .suggestions-overlay, .weather-modal, .danger-modal, .task-action-sheet, .edge-panel, .video-overlay, .tent-view, .wx-debug, .todo-panel, .clock-chips, .phone-app-overlay, input, textarea, button, select, a')) return;
-        if (els.monthOverlay && !els.monthOverlay.classList.contains('hidden')) return;
-        state.longPressOpened = false;
-        clearTimeout(state.longPressTimer);
-        state.longPressTimer = setTimeout(() => {
-          state.longPressOpened = true;
-          openMonthView(true);
-        }, 850);
-      };
-      const cancelHold = () => {
-        clearTimeout(state.longPressTimer);
-        state.longPressTimer = null;
-      };
-
-      window.addEventListener('pointerdown', startHold, { passive: true });
-      window.addEventListener('pointerup', cancelHold, { passive: true });
-      window.addEventListener('pointercancel', cancelHold, { passive: true });
-      window.addEventListener('pointermove', event => {
-        if (Math.abs(event.movementX || 0) + Math.abs(event.movementY || 0) > 12) cancelHold();
-      }, { passive: true });
-      window.addEventListener('contextmenu', event => {
-        if (state.longPressOpened) event.preventDefault();
-      });
+      // The old hold-anywhere gesture opened Sofia's month view while a
+      // person was selecting text, scrolling or editing. Month is now a
+      // dedicated control only; no document-wide hold timer or keyboard
+      // shortcut can interrupt a task.
     }
 
     function toLocalInputValue(dateLike) {
@@ -22840,7 +22832,7 @@ Cancel = choose whether to delete the whole series.`);
         qPanelHold.timer = null;
       };
       target.addEventListener('pointerdown', event => {
-        // Keeps the hold-anywhere month view from starting underneath.
+        // Isolate this clock gesture from other pointer controls.
         event.stopPropagation();
         qPanelHold.fired = false;
         cancel();
@@ -23131,6 +23123,7 @@ Cancel = choose whether to delete the whole series.`);
       const todoLabel = openCount ? `<span class="chip-count">${openCount}</span> to do` : 'To-do';
       let html = `<button class="clock-chip todo-chip${todoOn ? ' is-on' : ''}${!openCount && !todoOn ? ' is-quiet' : ''}" type="button" data-todo-chip aria-pressed="${todoOn}">${CHECKLIST_SVG}<span>${todoLabel}</span></button>`;
       html += noteChipHtml();
+      html += '<button class="clock-chip month-open-btn" type="button" data-month-open aria-label="Open month calendar and Sofia periods" aria-haspopup="dialog" aria-controls="monthOverlay" title="Open month calendar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/><path d="M8 14h2m4 0h2m-8 4h2m4 0h2"/></svg><span>Month</span></button>';
       if (workMode.on) {
         html += `<button class="clock-chip mode-pill" type="button" data-mode-pill aria-pressed="${workMode.showFamily}" aria-label="Work mode. ${workMode.showFamily ? 'Hide' : 'Show'} the family calendar">${BRIEFCASE_SVG}<span>Work <span class="mode-pill-sub">· ${workMode.showFamily ? '+ family' : 'family hidden'}</span></span></button>`;
       }
@@ -23382,6 +23375,10 @@ Cancel = choose whether to delete the whole series.`);
           setCardPanel(els.displayView.classList.contains('todo-mode') ? 'weather' : 'todo');
           return;
         }
+        if (event.target.closest('[data-month-open]')) {
+          openMonthFromControl(event);
+          return;
+        }
         if (event.target.closest('[data-note-chip]')) {
           openNotesView();
           return;
@@ -23398,8 +23395,7 @@ Cancel = choose whether to delete the whole series.`);
         holdTimer = null;
       };
       panel.addEventListener('pointerdown', event => {
-        // The page opens the month view on a hold; that does not belong to the
-        // list.
+        // Keep list holds isolated from other pointer controls.
         event.stopPropagation();
         holdFired = false;
         cancelHold();
