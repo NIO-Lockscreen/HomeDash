@@ -1518,18 +1518,51 @@
     /* Cinema QR is a private, live PIN-authenticated attachment. Keep the
        original QR on a white quiet zone; never crop, tint or overlay it. */
     .cinema-ticket[hidden] { display: none !important; }
-    .cinema-ticket { display:grid; justify-items:center; gap:10px; padding:12px;
+    .cinema-ticket { display:grid; justify-items:start; gap:6px; padding:4px;
       background:#fff; color:#161616; border-radius:14px; max-width:100%;
       box-sizing:border-box; user-select:none; }
-    .cinema-ticket-title { font-weight:850; font-size:clamp(12px,1vw,16px); }
-    .cinema-ticket figure { margin:0; width:min(100%,340px); display:grid; justify-items:center; gap:4px; }
-    .cinema-ticket figcaption { font-size:12px; color:#555; }
-    .cinema-ticket img, .cinema-ticket img:only-child, .event-hero .cinema-ticket img {
-      width:100%; height:auto; max-width:340px; max-height:none; object-fit:contain;
-      border-radius:0; transform:none; filter:none; image-rendering:pixelated;
-      padding:10px; box-sizing:border-box; background:#fff; display:block;
+    .cinema-ticket-open {
+      display:flex; align-items:center; width:100%; min-width:0; min-height:44px;
+      gap:12px; padding:4px 8px 4px 4px; border:0; border-radius:10px;
+      background:#fff; color:#161616; text-align:left; cursor:zoom-in;
+      touch-action:manipulation;
     }
+    .cinema-ticket-open:focus-visible { outline:2px solid #161616; outline-offset:-2px; }
+    .cinema-ticket img, .event-hero.is-flipped .cinema-ticket img {
+      flex:0 0 auto; width:64px; height:64px; max-width:100%; object-fit:contain;
+      object-position:center; border-radius:0; transform:none; filter:none;
+      image-rendering:pixelated; padding:4px; background:#fff; display:block;
+    }
+    .cinema-ticket-open-copy { min-width:0; display:grid; gap:3px; }
+    .cinema-ticket-title { font-weight:850; font-size:clamp(12px,1vw,16px); }
+    .cinema-ticket-hint { font-size:12px; color:#555; }
     .cinema-ticket-status { font-weight:750; font-size:13px; color:#444; }
+
+    /* A top-layer dialog avoids the transformed/clipped 3D task cards and
+       works as an in-page scanner view on iPhone, including its safe areas. */
+    .cinema-ticket-fullscreen {
+      position:fixed; inset:0; margin:0; border:0; width:100%; max-width:none;
+      height:100%; height:100dvh; max-height:none; overflow:hidden;
+      padding:12px; padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+      color:#fff; background:#151515; font-family:var(--sans); z-index:10000;
+      box-sizing:border-box; user-select:none;
+    }
+    .cinema-ticket-fullscreen[open] { display:grid; grid-template-rows:auto minmax(0,1fr); gap:12px; }
+    .cinema-ticket-fullscreen::backdrop { background:#151515; }
+    .cinema-ticket-fullscreen-head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    .cinema-ticket-fullscreen-title { margin:0; font-size:clamp(16px,3vmin,22px); font-weight:850; }
+    .cinema-ticket-fullscreen-close {
+      flex:0 0 auto; width:48px; height:48px; border:1px solid #777; border-radius:50%;
+      background:#292929; color:#fff; font-size:30px; cursor:pointer; touch-action:manipulation;
+    }
+    .cinema-ticket-fullscreen-close:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+    .cinema-ticket-fullscreen-stage { display:grid; place-items:center; min-width:0; min-height:0; container-type:size; }
+    .cinema-ticket-fullscreen-stage img {
+      width:100%; height:100%; width:min(100cqw,100cqh); height:min(100cqw,100cqh);
+      max-width:100%; max-height:100%; min-width:0; min-height:0;
+      object-fit:contain; object-position:center; image-rendering:pixelated; background:#fff;
+      padding:clamp(12px,3vmin,32px); display:block; border-radius:8px;
+    }
 
     .hero-back-actions {
       display: flex;
@@ -9066,7 +9099,7 @@
 
     function scheduleTaskCardFlipBack() {
       clearTaskCardFlipBackTimer();
-      if (!state.heroEventFlipped && !state.selectedEventFlipped) return;
+      if (cinemaTicketViewer || (!state.heroEventFlipped && !state.selectedEventFlipped)) return;
       state.flipBackTimer = setTimeout(() => {
         state.heroEventFlipped = false;
         state.selectedEventFlipped = false;
@@ -9993,7 +10026,7 @@
     }
 
     function anyDisplayOverlayOpen() {
-      return isOverlayOpen(els.weatherOverlay)
+      return Boolean(cinemaTicketViewer) || isOverlayOpen(els.weatherOverlay)
         || isOverlayOpen(els.monthOverlay)
         || isOverlayOpen(els.configOverlay)
         || isOverlayOpen(els.dangerOverlay)
@@ -10023,6 +10056,7 @@
     }
 
     function resetToHomeView() {
+      closeCinemaTicketViewer(false);
       closeWeatherOverlay();
       // A weather test left on goes back to the live sky.
       closeWeatherDebug({ backToLive: true });
@@ -10310,7 +10344,7 @@
       const handler = event => {
         // Ignore synthetic events and the app's own timed re-renders. Real pointer/touch/keyboard
         // use is the signal that the dashboard should spend a Blob read.
-        if (event.isTrusted === false) return;
+        if (event.isTrusted === false || cinemaTicketViewer || event.target?.closest?.('.cinema-ticket-open, .cinema-ticket-fullscreen')) return;
         requestInteractionRefresh();
       };
       document.addEventListener('pointerdown', handler, { passive: true, capture: true });
@@ -17297,6 +17331,60 @@
     // PIN has been entered on this device. No ticket data, URL or indication
     // of availability is part of the ordinary public calendar event.
     const cinemaTicketRequests = new Map();
+    let cinemaTicketViewer = null;
+
+    function closeCinemaTicketViewer(restoreFocus = true) {
+      const viewer = cinemaTicketViewer;
+      if (!viewer) return;
+      cinemaTicketViewer = null;
+      viewer.image.removeAttribute('src');
+      if (viewer.dialog.open) viewer.dialog.close();
+      viewer.dialog.remove();
+      if (restoreFocus && viewer.trigger.isConnected && !viewer.slot.hidden) {
+        viewer.trigger.focus({ preventScroll: true });
+      }
+      if (!adminMode && (state.heroEventFlipped || state.selectedEventFlipped)) scheduleTaskCardFlipBack();
+    }
+
+    function openCinemaTicketViewer(slot, trigger, source, authenticatedPin, titleText) {
+      if (!slot.isConnected || slot.hidden || !slot.contains(trigger) || !trigger.contains(source) ||
+          document.hidden || !authenticatedPin || getPin().trim() !== authenticatedPin ||
+          !source.getAttribute('src')?.startsWith('data:image/png;base64,')) return;
+      closeCinemaTicketViewer(false);
+      const dialog = document.createElement('dialog');
+      dialog.className = 'cinema-ticket-fullscreen';
+      dialog.setAttribute('aria-label', titleText);
+      const head = document.createElement('div'); head.className = 'cinema-ticket-fullscreen-head';
+      const title = document.createElement('h2'); title.className = 'cinema-ticket-fullscreen-title'; title.textContent = titleText;
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'cinema-ticket-fullscreen-close';
+      close.setAttribute('aria-label', 'Close cinema ticket'); close.textContent = '×';
+      head.append(title, close);
+      const stage = document.createElement('div'); stage.className = 'cinema-ticket-fullscreen-stage';
+      const image = document.createElement('img'); image.alt = source.alt;
+      image.referrerPolicy = 'no-referrer'; image.draggable = false; image.src = source.getAttribute('src');
+      stage.append(image); dialog.append(head, stage);
+      const dismiss = () => { if (cinemaTicketViewer?.dialog === dialog) closeCinemaTicketViewer(); };
+      close.addEventListener('click', dismiss);
+      dialog.addEventListener('click', event => { if (event.target === dialog || event.target === stage) dismiss(); });
+      dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+      dialog.addEventListener('close', dismiss);
+      cinemaTicketViewer = { dialog, image, trigger, slot };
+      document.body.append(dialog);
+      try {
+        dialog.showModal();
+        if (!adminMode) { clearTaskCardFlipBackTimer(); noteInteraction(); }
+        close.focus({ preventScroll: true });
+      } catch {
+        closeCinemaTicketViewer();
+      }
+    }
+
+    // Escape belongs to the top-layer ticket, not the task drawer behind it.
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !cinemaTicketViewer) return;
+      event.preventDefault(); event.stopImmediatePropagation(); closeCinemaTicketViewer();
+    }, true);
+
     function cinemaTicketSlot(event, visible = true) {
       const id = event?._sourceId || event?.id || '';
       if (!visible || !getPin().trim() || !/^[A-Za-z0-9_-]{1,128}$/.test(id) ||
@@ -17307,6 +17395,9 @@
 
     function clearCinemaTicketViews(root = document) {
       if (!root) return;
+      if (cinemaTicketViewer && (root === cinemaTicketViewer.slot || root.contains(cinemaTicketViewer.slot))) {
+        closeCinemaTicketViewer(false);
+      }
       const slots = root.querySelectorAll('[data-cinema-ticket]');
       for (const slot of slots) {
         const pending = cinemaTicketRequests.get(slot);
@@ -17350,21 +17441,23 @@
         const data = await response.json();
         if (!current() || !Array.isArray(data?.images) || !data.images.length || data.images.length > 6 ||
             data.images.some(value => typeof value !== 'string' || value.length > 327680 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value))) return;
-        const title = document.createElement('div');
-        title.className = 'cinema-ticket-title'; title.textContent = 'Cinema ticket';
         const content = document.createDocumentFragment();
-        content.append(title);
         data.images.forEach((value,i) => {
-          const figure = document.createElement('figure'), image = document.createElement('img');
+          const button = document.createElement('button'), image = document.createElement('img');
+          const titleText = data.images.length > 1 ? 'Cinema ticket ' + (i+1) + ' of ' + data.images.length : 'Cinema ticket';
+          button.type = 'button'; button.className = 'cinema-ticket-open'; button.setAttribute('aria-haspopup', 'dialog');
+          button.setAttribute('aria-label', 'Open ' + titleText.toLowerCase() + ' full screen');
           image.alt = 'Cinema ticket QR code' + (data.images.length > 1 ? ' ' + (i+1) : '');
           image.referrerPolicy = 'no-referrer'; image.draggable = false;
           image.src = 'data:image/png;base64,' + value;
-          figure.append(image);
-          if (data.images.length > 1) {
-            const label = document.createElement('figcaption');
-            label.textContent = 'Ticket ' + (i+1) + ' of ' + data.images.length; figure.append(label);
-          }
-          content.append(figure);
+          const copy = document.createElement('span'); copy.className = 'cinema-ticket-open-copy';
+          const title = document.createElement('span'); title.className = 'cinema-ticket-title'; title.textContent = titleText;
+          const hint = document.createElement('span'); hint.className = 'cinema-ticket-hint'; hint.textContent = 'Tap to open full screen';
+          copy.append(title, hint); button.append(image, copy);
+          button.addEventListener('click', event => {
+            event.stopPropagation(); openCinemaTicketViewer(slot, button, image, pin, titleText);
+          });
+          content.append(button);
         });
         if (!current()) return;
         slot.replaceChildren(content);
@@ -25728,6 +25821,8 @@ Cancel = choose whether to delete the whole series.`);
     function refitToScreen({ repaint }) {
       if (adminMode) return;
       fitKioskToScreen();
+      // The top-layer QR adapts on its own; do not dismiss it during rotation.
+      if (cinemaTicketViewer) return;
       // The cards, the clock face and the ticker, laid out for the new size.
       renderDisplay();
       fitClockFace();
@@ -25872,6 +25967,7 @@ Cancel = choose whether to delete the whole series.`);
     }
 
     function layoutSwitchOnHold() {
+      if (cinemaTicketViewer) return true;
       if (tentView.active || tentView.candidate) return true;
       if (isTypingIntoField(document.activeElement)) return true;
       // A note half written in the Q panel, even with the keyboard put away.
@@ -25934,7 +26030,7 @@ Cancel = choose whether to delete the whole series.`);
     function init() {
       loadWorkMode();
       setMode();
-      window.addEventListener('resize', () => { fitKioskToScreen(); if (!adminMode) renderDisplay(); });
+      window.addEventListener('resize', () => { fitKioskToScreen(); if (!adminMode && !cinemaTicketViewer) renderDisplay(); });
       window.addEventListener('orientationchange', () => setTimeout(fitKioskToScreen, 250));
       // The card also changes size without a window resize: the phone app
       // docking beside it, the daily task coming or going.
@@ -26132,7 +26228,7 @@ Cancel = choose whether to delete the whole series.`);
       setupAndroidDatePickers();
       updateClock();
       setInterval(updateClock, 1000);
-      if (!adminMode) setInterval(renderDisplay, 60 * 1000);
+      if (!adminMode) setInterval(() => { if (!cinemaTicketViewer) renderDisplay(); }, 60 * 1000);
       fetchWeather();
       setInterval(fetchWeather, 30 * 60 * 1000);
       hydrateDaughterPeriodsFromCache();
