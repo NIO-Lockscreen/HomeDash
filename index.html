@@ -1556,9 +1556,10 @@
       background:#292929; color:#fff; font-size:30px; cursor:pointer; touch-action:manipulation;
     }
     .cinema-ticket-fullscreen-close:focus-visible { outline:2px solid #fff; outline-offset:2px; }
-    .cinema-ticket-fullscreen-stage { display:grid; place-items:center; min-width:0; min-height:0; }
+    .cinema-ticket-fullscreen-stage { display:grid; place-items:center; min-width:0; min-height:0; container-type:size; }
     .cinema-ticket-fullscreen-stage img {
-      width:100%; height:100%; max-width:100%; max-height:100%; min-width:0; min-height:0;
+      width:100%; height:100%; width:min(100cqw,100cqh); height:min(100cqw,100cqh);
+      max-width:100%; max-height:100%; min-width:0; min-height:0;
       object-fit:contain; object-position:center; image-rendering:pixelated; background:#fff;
       padding:clamp(12px,3vmin,32px); display:block; border-radius:8px;
     }
@@ -10343,7 +10344,7 @@
       const handler = event => {
         // Ignore synthetic events and the app's own timed re-renders. Real pointer/touch/keyboard
         // use is the signal that the dashboard should spend a Blob read.
-        if (event.isTrusted === false) return;
+        if (event.isTrusted === false || cinemaTicketViewer || event.target?.closest?.('.cinema-ticket-open, .cinema-ticket-fullscreen')) return;
         requestInteractionRefresh();
       };
       document.addEventListener('pointerdown', handler, { passive: true, capture: true });
